@@ -28,7 +28,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { usePolling } from "@/contexts/PollingContext";
 import { useQuery } from "@tanstack/react-query";
-import { getCachedData, getCachedElementNames, setCachedElementNames, findUnresolvedCodes, setUnresolvedNameCodes } from "@/services/cache";
+import { getCachedData, getCachedElementNames, setCachedElementNames, findUnresolvedCodes, setUnresolvedNameCodes, buildModuleTargets } from "@/services/cache";
 import { withReactQueryAuthHandler } from "@/services/apiErrorHandler";
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -129,36 +129,6 @@ export default function AbsencesScreen() {
     refetchOnReconnect: true,
   });
 
-  const getNiveauFromSemestre = (S: string): string => {
-    const sNum = parseInt(S.replace("S", ""), 10);
-    if (sNum <= 2) return "1A";
-    if (sNum <= 4) return "2A";
-    if (sNum <= 6) return "3A";
-    if (sNum <= 8) return "4A";
-    return "5A";
-  };
-
-  const getSemesterFromCode = (code: string): string => {
-    if (!code) return "S1";
-    // If it already has S followed by digits (e.g. S7), use that
-    const sMatch = code.match(/S(\d+)/i);
-    if (sMatch) return `S${sMatch[1]}`;
-    
-    // Fallback: extract the first digit that looks like a semester (1-9)
-    // Most codes are like M3101 where the 2nd digit or 3rd digit is the semester
-    const digitMatch = code.match(/\d/);
-    if (digitMatch) {
-       // If the code is like M3101, it's usually S3 or S4 (for year 2)
-       // But wait, the standard ENAM codes use the first digit for year and second for semester?
-       // Let's try the logic from notes.tsx but more robust
-       const reversed = code.split("").reverse();
-       const digit = reversed.length >= 3 ? reversed[2] : reversed[1];
-       if (code.endsWith("10")) return "S10";
-       return `S${digit}`;
-    }
-    return "S1";
-  };
-
   const getDisplayName = (item: any, mappedName?: string) => {
     const candidates = [
       mappedName,
@@ -182,6 +152,17 @@ export default function AbsencesScreen() {
     return found || "Unknown";
   };
 
+  // Fast, cached name map — shown immediately while the full fetch runs.
+  const cachedNamesQuery = useQuery<Record<string, string>>({
+    queryKey: ["cached_element_names"],
+    queryFn: () => getCachedElementNames(),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
   const moduleMappingsQuery = useQuery({
     queryKey: ["absence_name_mappings", profile?.administrative_info],
     queryFn: withReactQueryAuthHandler(
@@ -196,29 +177,21 @@ export default function AbsencesScreen() {
           
           if (!profile?.administrative_info) return mapping;
 
-          const targets = new Set<string>();
-          [...absences, ...sanctions].forEach(item => {
-            if (!item) return;
-            const code = item.Element || item.Module || item.Type;
-            if (code && typeof code === 'string' && code.length >= 3) {
-              const S = getSemesterFromCode(code);
-              const N = getNiveauFromSemestre(S);
-              const admin = profile.administrative_info;
-              const F = admin.Filière || admin.Filiere;
-              if (N && F && S && !N.includes("NaN")) targets.add(`${N}|${F}|${S}`);
-            }
-          });
+          const admin = profile.administrative_info;
+          const F = admin.Filière || admin.Filiere;
+          const targets = buildModuleTargets(F);
 
-          await Promise.all([...targets].map(async (target) => {
-            const [N, F, S] = target.split("|");
+          // Fetch sequentially to avoid CSRF races and JS thread freezes.
+          for (const target of targets) {
+            const [N, FS, S] = target.split("|");
             try {
-              const modulesObj = await schoolAppClient.getModules(N, F, S);
+              const modulesObj = await schoolAppClient.getModules(N, FS, S);
               if (modulesObj && typeof modulesObj === 'object') {
                 Object.entries(modulesObj).forEach(([modCode, modData]: [string, any]) => {
                   if (!modData) return;
                   const moduleName = modData.intitule || modData.Intitule || modData.name || modData.Name;
                   if (moduleName) mapping[modCode] = moduleName;
-                  
+
                   if (modData.elements && Array.isArray(modData.elements)) {
                     modData.elements.forEach((elem: any) => {
                       if (!elem) return;
@@ -229,9 +202,9 @@ export default function AbsencesScreen() {
                 });
               }
             } catch (e) {
-                console.warn(`[Absences] Failed to fetch modules for ${target}:`, e);
+              console.warn(`[Absences] Failed to fetch modules for ${target}:`, e);
             }
-          }));
+          }
           
           if (Object.keys(mapping).length > 0) {
             await setCachedElementNames(mapping);
@@ -250,7 +223,7 @@ export default function AbsencesScreen() {
       },
       handleUnauthorized
     ),
-    enabled: (!!absencesQuery.data || !!sanctionsQuery.data) && !!profile?.administrative_info,
+    enabled: !!profile?.administrative_info,
     staleTime: Infinity,
     gcTime: Infinity,
     refetchOnMount: false,
@@ -258,7 +231,7 @@ export default function AbsencesScreen() {
     refetchOnReconnect: false,
   });
 
-  const moduleMappings = moduleMappingsQuery.data;
+  const moduleMappings = moduleMappingsQuery.data ?? cachedNamesQuery.data;
 
   useEffect(() => {
     if (!lastPollTime) return;

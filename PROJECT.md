@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-**SkewlApp** is a professional mobile application for students of **ENSAM-UMI** (École Nationale Supérieure d'Arts et Métiers, Université Mohammed V / Meknès) to interact with the official **SchoolApp** academic portal. It provides real-time access to grades, attendance, sanctions, academic history, a grade simulator, and a virtual student ID card — with robust offline-first caching and background notifications.
+**SkewlApp** is a professional mobile application for students of **ENSAM-UMI** (École Nationale Supérieure d'Arts et Métiers, Université Moulay Ismail) to interact with the official **SchoolApp** academic portal. It provides real-time access to grades, attendance, sanctions, academic history, a grade simulator, and a virtual student ID card — with robust offline-first caching and background notifications.
 
 | Attribute | Value |
 |---|---|
@@ -116,7 +116,7 @@ Skewlapp/
 ├── services/
 │   ├── activity.ts               # Activity feed (AsyncStorage)
 │   ├── apiErrorHandler.ts        # UNAUTHORIZED error handling wrappers
-│   ├── cache.ts                  # AsyncStorage caching layer + unresolved-name tracking
+│   ├── cache.ts                  # AsyncStorage caching layer + name-map resolution (buildModuleTargets)
 │   ├── changeDetection.ts        # Identity-based diff old/new → ActivityItems
 │   ├── grades.ts                 # Pure grade math (RATT, thresholds, averages, simulator)
 │   ├── haptics.ts                # Centralized haptics utility (intensity mapping)
@@ -310,7 +310,9 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 ### `services/cache.ts`
 - `CACHE_PREFIX`, `MODULES_CACHE_PREFIX`, `NAMES_CACHE_KEY`, `CALCULATOR_STATE_KEY`, `ACTIVITY_KEY`, `UNRESOLVED_NAMES_KEY`.
 - `getCachedData`/`setCachedData`, `getCachedModules`/`setCachedModules`, `getCachedElementNames`/`setCachedElementNames`, `findUnresolvedCodes`/`setUnresolvedNameCodes`.
-- `cleanData` strips `client`/`_stats`; calculator snapshot cache; `clearAllCache`.
+- `ACADEMIC_NIVEAUX`, `ACADEMIC_SEMESTRES`, `buildModuleTargets(filiere)` — the full `(niveau, semestre)` target list used for name resolution.
+- `cleanData` strips `client`/`_stats`; calculator snapshot cache.
+- `clearAllCache` — removes endpoint caches, modules cache, activity feed, calculator state, **and the name map + unresolved codes** (called on login/logout, so names persist across restarts but are cleared on disconnect).
 
 ### `services/notifications.ts`, `services/activity.ts`, `services/pollExecutor.ts`, `services/apiErrorHandler.ts`
 - Notifications: handler config, `requestNotificationPermissions`, `scheduleNotification` (10s in-memory dedup), `addNotificationResponseListener`.
@@ -332,10 +334,10 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 - **Trend chart** (`GradeTrendChart`) shown above the menu, built from `buildSemesterTrend(semestres)`.
 - Passing colors use `getPassingThreshold(item.Niveau ?? studentNiveau)`.
 - Grade grid (CC/EX/TP/SO/RAT/MOY); stats modal (`ccStats`/`exStats`/`tpStats`/`moyStats`; `stats()` for modules).
-- Module name mapping via `schoolAppClient.getModules(...)` (cached names); unresolved "Unknown" codes are tracked for re-fetch.
+- Module names resolved via `buildModuleTargets(filiere)` + `schoolAppClient.getModules(...)`; a fast `cachedNamesQuery` shows cached names instantly while the full 10-combo fetch completes in the background.
 
 ### Absences (`app/(tabs)/absences.tsx`)
-- Two tabs (ABSENCES / SANCTIONS); `AbsenceItem`, `SanctionHeader`, `SanctionItem`; name mapping for elements.
+- Two tabs (ABSENCES / SANCTIONS); `AbsenceItem`, `SanctionHeader`, `SanctionItem`; element names resolved via `buildModuleTargets` (same cached-name strategy as Notes).
 
 ### Calcules / Simulator (`app/(tabs)/calcules.tsx`)
 - Selectors: niveau (1A–5A), semestre (S1/S2), filière; module accordion with CC/TP/EX inputs.
@@ -386,7 +388,7 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 - **Offline-first**: all data cached in AsyncStorage; screens read from cache, never network directly.
 - **Deduplication**: change-detection + 10s in-memory notification dedup.
 - **`JSESSIONID`** extracted from the cookie jar for direct authenticated image fetch (avatar/photo).
-- **`getSemesterFromCode` / `getNiveauFromSemestre`** are intentionally left fragile (deferred item — not fixed).
+- **Module name resolution**: fetches `getModules(niveau, filiere, semestre)` for **all** (niveau ∈ 1A–5A) × (semestre ∈ S1/S2) combos via `buildModuleTargets(filiere)` — no code→semester guessing, so element/module names resolve reliably. Names persist across app restarts but are cleared on logout (via `clearAllCache`).
 - **`cleanData`** strips `client`/`_stats` keys to avoid circular JSON serialization.
 - **LayoutAnimation** removed from Notes category switch to avoid Android native crashes.
 - **BackHandler** manually handled in Notes/Utils for nested navigation + modals.

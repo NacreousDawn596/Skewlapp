@@ -116,6 +116,25 @@ export const findUnresolvedCodes = (
   return Array.from(unresolved);
 };
 
+export const ACADEMIC_NIVEAUX = ["1A", "2A", "3A", "4A", "5A"] as const;
+export const ACADEMIC_SEMESTRES = ["S1", "S2"] as const;
+
+/**
+ * Build the complete list of (niveau, filiere, semestre) targets to fetch so
+ * every module/element of a filière is resolved — regardless of the portal's
+ * code format. This avoids guessing a semester from a module code.
+ */
+export const buildModuleTargets = (filiere: string): string[] => {
+  if (!filiere) return [];
+  const targets: string[] = [];
+  for (const N of ACADEMIC_NIVEAUX) {
+    for (const S of ACADEMIC_SEMESTRES) {
+      targets.push(`${N}|${filiere}|${S}`);
+    }
+  }
+  return targets;
+};
+
 export const cleanData = (data: any): any => {
     if (!data || typeof data !== "object") return data;
     
@@ -264,7 +283,7 @@ export const buildCalculatorElementNames = (
 export const clearAllCache = async (): Promise<void> => {
   try {
     const keys = await AsyncStorage.getAllKeys();
-    const skewlKeys = keys.filter(k => k.startsWith(CACHE_PREFIX) || k === ACTIVITY_KEY || k.startsWith("calc_storage_") || k === CALCULATOR_STATE_KEY);
+    const skewlKeys = keys.filter(k => k.startsWith(CACHE_PREFIX) || k.startsWith(MODULES_CACHE_PREFIX) || k === ACTIVITY_KEY || k === NAMES_CACHE_KEY || k === UNRESOLVED_NAMES_KEY || k.startsWith("calc_storage_") || k === CALCULATOR_STATE_KEY);
     await AsyncStorage.multiRemove(skewlKeys);
     console.log("🧹 All app caches cleared");
   } catch (error) {

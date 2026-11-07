@@ -32,7 +32,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { usePolling } from "@/contexts/PollingContext";
 import { useQuery } from "@tanstack/react-query";
-import { getCachedData, getCachedElementNames, setCachedElementNames, findUnresolvedCodes, setUnresolvedNameCodes } from "@/services/cache";
+import { getCachedData, getCachedElementNames, setCachedElementNames, findUnresolvedCodes, setUnresolvedNameCodes, buildModuleTargets } from "@/services/cache";
 import { withReactQueryAuthHandler } from "@/services/apiErrorHandler";
 import { getPassingThreshold, buildSemesterTrend } from "@/services/grades";
 import GradeTrendChart from "@/components/GradeTrendChart";
@@ -245,23 +245,6 @@ export default function NotesScreen() {
     }, [selectedCategory, statsModalVisible])
   );
 
-  const getNiveauFromSemestre = (S: string): string => {
-    const sNum = parseInt(S.replace("S", ""), 10);
-    if (sNum <= 2) return "1A";
-    if (sNum <= 4) return "2A";
-    if (sNum <= 6) return "3A";
-    if (sNum <= 8) return "4A";
-    return "5A";
-  };
-
-  const getSemesterFromCode = (code: string, isElem: boolean): string => {
-    if (!code) return "S1";
-    const reversed = code.split("").reverse();
-    const digit = isElem ? reversed[2] : reversed[1];
-    if (code.endsWith("10")) return "S10";
-    return `S${digit}`;
-  };
-
   const getVal = (item: any) => {
     const v = item.note ?? item.Moy ?? item.Note ?? item.Moyenne ?? item["Moy SEM"] ?? item["Moy Année"] ?? item["Moy Annee"];
     if (v === null || v === undefined || v === "" || v === "--") return null;
@@ -292,23 +275,20 @@ export default function NotesScreen() {
     return found || "Unknown";
   };
 
-  const targets = useMemo((): string[] => {
-    const data = dataQuery.data as any[];
-    if (!data || !Array.isArray(data) || !profile?.administrative_info) return [];
-    const targetsSet = new Set<string>();
-    data.forEach(item => {
-      const code = item.CodeElem || item.CodeMod;
-      if (code) {
-        const S = getSemesterFromCode(code, !!item.CodeElem);
-        const N = getNiveauFromSemestre(S);
-        const admin = profile.administrative_info;
-        const F = admin.Filière || admin.Filiere;
-        if (N && F && S) targetsSet.add(`${N}|${F}|${S}`);
-      }
-    });
-    return Array.from(targetsSet).sort();
-  }, [dataQuery.data, profile]);
+  const filiere = profile?.administrative_info?.Filière || profile?.administrative_info?.Filiere || "";
+  const targets = useMemo(() => buildModuleTargets(filiere), [filiere]);
   const targetsKey = targets.join("|");
+
+  // Fast, cached name map — shown immediately while the full fetch runs.
+  const cachedNamesQuery = useQuery<Record<string, string>>({
+    queryKey: ["cached_element_names"],
+    queryFn: () => getCachedElementNames(),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   const moduleMappingsQuery = useQuery({
     queryKey: ["global_name_mappings", targetsKey],
@@ -364,7 +344,7 @@ export default function NotesScreen() {
     refetchOnReconnect: false,
   });
 
-  const moduleMappings = moduleMappingsQuery.data;
+  const moduleMappings = moduleMappingsQuery.data ?? cachedNamesQuery.data;
 
   useEffect(() => {
     if (!lastPollTime) return;

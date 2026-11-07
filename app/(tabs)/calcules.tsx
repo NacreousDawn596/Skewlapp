@@ -187,23 +187,26 @@ export default function CalculesScreen() {
         const cacheKey = `${selNiveau}_${selFiliere}_${selSemestre}`;
         console.log(`[Calcules] Loading modules for ${cacheKey}`);
 
-        try {
-          const freshData = await schoolAppClient.getModules(selNiveau, selFiliere, selSemestre);
-          const hasContent = freshData && ((Array.isArray(freshData) && freshData.length > 0) || (typeof freshData === 'object' && Object.keys(freshData).length > 0));
+        // Skip the network fetch entirely when offline so the UNAUTHORIZED
+        // error (thrown by the package when it can't reach the portal) doesn't
+        // bypass the cache fallback below.
+        if (netInfo.isInternetReachable !== false) {
+          try {
+            const freshData = await schoolAppClient.getModules(selNiveau, selFiliere, selSemestre);
+            const hasContent = freshData && ((Array.isArray(freshData) && freshData.length > 0) || (typeof freshData === 'object' && Object.keys(freshData).length > 0));
 
-          if (hasContent) {
-            if (!(netInfo.isInternetReachable === false)) {
+            if (hasContent) {
               await setCachedModules(selNiveau, selFiliere, selSemestre, freshData);
               await updateCalculatorSelectionCache(calculatorSelection, {
                 modulesLookup: freshData,
                 elementNames: buildCalculatorElementNames(freshData),
               });
+              return freshData;
             }
-            return freshData;
-          }
-        } catch (e: any) {
-          if (isUnauthorizedError(e)) {
-            throw e;
+          } catch (e: any) {
+            if (isUnauthorizedError(e)) {
+              throw e;
+            }
           }
         }
 
