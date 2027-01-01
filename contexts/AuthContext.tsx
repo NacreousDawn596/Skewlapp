@@ -1,12 +1,12 @@
 import { AppState, AppStateStatus } from "react-native";
 import createContextHook from "@nkzw/create-context-hook";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import NetInfo from "@react-native-community/netinfo";
 import { useCallback, useMemo, useState, useEffect, useRef } from "react";
 import * as LocalAuthentication from 'expo-local-authentication';
 
 import { apiClient, schoolAppClient, secureStorage } from "../api/client";
 import { clearAllCache } from "../services/cache";
+import { isNetworkAvailable, isPortalReachable } from "../services/connectivity";
 import { UserProfile } from "../types/api";
 import { getPollingSettings } from "../services/polling";
 
@@ -42,6 +42,7 @@ export const [AuthProvider, useAuth] =
     
     const appState = useRef(AppState.currentState);
     const isAuthenticating = useRef(false);
+    const handlingUnauthorizedRef = useRef(false);
 
     // Initial check for lock and privacy settings
     useEffect(() => {
@@ -81,15 +82,14 @@ export const [AuthProvider, useAuth] =
 
     const unlock = useCallback(async () => {
         if (isAuthenticating.current) return false;
-        
+
         try {
             isAuthenticating.current = true;
             const hasHardware = await LocalAuthentication.hasHardwareAsync();
             const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-            
+
             if (!hasHardware || !isEnrolled) {
                 setIsLocked(false);
-                isAuthenticating.current = false;
                 return true;
             }
 
@@ -99,18 +99,18 @@ export const [AuthProvider, useAuth] =
                 disableDeviceFallback: false,
             });
 
-            isAuthenticating.current = false;
             if (result.success) {
                 setIsLocked(false);
                 return true;
             }
             return false;
         } catch (e) {
-            isAuthenticating.current = false;
             console.error('[Auth] Unlock failed:', e);
             return false;
+        } finally {
+            isAuthenticating.current = false;
         }
-    }, [isLocked]);
+    }, []);
 
     /**
      * AUTH CHECK (startup)
@@ -124,44 +124,40 @@ export const [AuthProvider, useAuth] =
 
         const credentials = await apiClient.getCredentials();
 
-        if (credentials) {
-          const net = await NetInfo.fetch();
+        if (credentials && (await isNetworkAvailable())) {
+          try {
+            const success = await schoolAppClient.login(
+              credentials.email,
+              credentials.pass
+            );
 
-          if (net.isConnected) {
-            try {
-              const success = await schoolAppClient.login(
-                credentials.email,
-                credentials.pass
-              );
+            if (success) {
+              const profileData =
+                (await schoolAppClient.getProfile()) as UserProfile | null;
 
-              if (success) {
-                const profileData =
-                  (await schoolAppClient.getProfile()) as UserProfile | null;
-
-                if (profileData) {
-                  const cookies = await schoolAppClient.httpClient.cookieJar.get(schoolAppClient.baseUrl);
-                  const sessionIdMatch = cookies.match(/JSESSIONID=([^;]+)/);
-                  if (sessionIdMatch) {
-                    profileData.session_id = sessionIdMatch[1];
-                  }
-
-                  await secureStorage.setItem(
-                    PROFILE_KEY,
-                    JSON.stringify(profileData)
-                  );
-
-                  setProfile(profileData);
-                  setIsAuthenticated(true);
-
-                  return {
-                    isAuthenticated: true,
-                    autoLoginAttempted: true,
-                  };
+              if (profileData) {
+                const cookies = await schoolAppClient.httpClient.cookieJar.get(schoolAppClient.baseUrl);
+                const sessionIdMatch = cookies.match(/JSESSIONID=([^;]+)/);
+                if (sessionIdMatch) {
+                  profileData.session_id = sessionIdMatch[1];
                 }
+
+                await secureStorage.setItem(
+                  PROFILE_KEY,
+                  JSON.stringify(profileData)
+                );
+
+                setProfile(profileData);
+                setIsAuthenticated(true);
+
+                return {
+                  isAuthenticated: true,
+                  autoLoginAttempted: true,
+                };
               }
-            } catch (e: any) {
-              console.error("[AuthContext] Auto-login failed:", e);
             }
+          } catch (e: any) {
+            console.error("[AuthContext] Auto-login failed:", e);
           }
         }
 
@@ -202,8 +198,7 @@ export const [AuthProvider, useAuth] =
       }) => {
         setLoginError(null);
 
-        const net = await NetInfo.fetch();
-        if (!net.isConnected) {
+        if (!(await isNetworkAvailable())) {
           throw new Error(
             "No internet connection. Connect once to log in."
           );
@@ -272,8 +267,8 @@ export const [AuthProvider, useAuth] =
         return false;
       }
 
-      const net = await NetInfo.fetch();
-      if (!net.isConnected) {
+      const net = await isNetworkAvailable();
+      if (!net) {
         console.log("[AuthContext] Offline - keeping cached session alive");
         return !!profile;
       }
@@ -324,22 +319,39 @@ export const [AuthProvider, useAuth] =
      * When back online, try saved credentials before forcing logout.
      */
     const handleUnauthorized = useCallback(async () => {
-      const net = await NetInfo.fetch();
-
-      if (!net.isConnected) {
-        console.warn(
-          "[AuthContext] Ignoring UNAUTHORIZED while offline and keeping cached session"
-        );
+      if (handlingUnauthorizedRef.current) {
         return;
       }
+      handlingUnauthorizedRef.current = true;
 
-      const recovered = await attemptSilentReauth();
-      if (recovered) {
-        return;
+      try {
+        if (!(await isNetworkAvailable())) {
+          console.warn(
+            "[AuthContext] Ignoring UNAUTHORIZED while offline and keeping cached session"
+          );
+          return;
+        }
+
+        const recovered = await attemptSilentReauth();
+        if (recovered) {
+          return;
+        }
+
+        // Silent re-auth failed. Only log out when the portal is actually
+        // reachable — an unreachable portal means a network problem, not an
+        // expired session, and logging out would throw away the cached data.
+        if (!(await isPortalReachable())) {
+          console.warn(
+            "[AuthContext] Portal unreachable after failed re-auth - keeping cached session"
+          );
+          return;
+        }
+
+        console.warn("[AuthContext] Session expired and silent re-auth failed - logging out");
+        await logoutMutation.mutateAsync();
+      } finally {
+        handlingUnauthorizedRef.current = false;
       }
-
-      console.warn("[AuthContext] Session expired and silent re-auth failed - logging out");
-      await logoutMutation.mutateAsync();
     }, [profile, logoutMutation, attemptSilentReauth]);
 
     const contextValue = useMemo(() => ({

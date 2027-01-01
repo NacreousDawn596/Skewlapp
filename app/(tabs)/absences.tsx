@@ -1,23 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  LayoutAnimation,
-  Platform,
-  UIManager,
-  Dimensions,
   ActivityIndicator,
   RefreshControl,
 } from "react-native";
 import { useTheme } from "@/themes/ThemeContext";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { schoolAppClient } from "@/api/client";
 import {
-  ChevronRight,
-  ChevronLeft,
   AlertCircle,
   FileText,
   CheckCircle2,
@@ -28,14 +21,10 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { usePolling } from "@/contexts/PollingContext";
 import { useQuery } from "@tanstack/react-query";
-import { getCachedData, getCachedElementNames, setCachedElementNames, findUnresolvedCodes, setUnresolvedNameCodes, buildModuleTargets } from "@/services/cache";
+import { getCachedData, getCachedElementNames } from "@/services/cache";
 import { withReactQueryAuthHandler } from "@/services/apiErrorHandler";
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
-const { width } = Dimensions.get("window");
+import { getAcademicIdentity } from "@/services/profileInfo";
+import { resolveElementNames } from "@/services/nameResolver";
 
 type Tab = "absences" | "sanctions";
 
@@ -90,18 +79,13 @@ export default function AbsencesScreen() {
   const params = useLocalSearchParams();
   const [activeTab, setActiveTab] = useState<Tab>((params.tab as Tab) || "absences");
   const { lastPollTime, isPolling, poll } = usePolling();
+  const identity = useMemo(() => getAcademicIdentity(profile), [profile]);
 
   useEffect(() => {
     if (params.tab && (params.tab === "absences" || params.tab === "sanctions")) {
         setActiveTab(params.tab as Tab);
     }
   }, [params.tab]);
-
-  useEffect(() => {
-    if (!lastPollTime) return;
-    void absencesQuery.refetch();
-    void sanctionsQuery.refetch();
-  }, [lastPollTime]);
 
   const absencesQuery = useQuery({
     queryKey: ["absences_data"],
@@ -129,6 +113,13 @@ export default function AbsencesScreen() {
     refetchOnReconnect: true,
   });
 
+  useEffect(() => {
+    if (!lastPollTime) return;
+    void absencesQuery.refetch();
+    void sanctionsQuery.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastPollTime]);
+
   const getDisplayName = (item: any, mappedName?: string) => {
     const candidates = [
       mappedName,
@@ -152,7 +143,18 @@ export default function AbsencesScreen() {
     return found || "Unknown";
   };
 
-  // Fast, cached name map — shown immediately while the full fetch runs.
+  const nameItems = useMemo(
+    () => [
+      ...(((absencesQuery.data as any)?.details as any[]) ?? []),
+      ...(Array.isArray(sanctionsQuery.data)
+        ? (sanctionsQuery.data as any[])
+        : ((sanctionsQuery.data as any)?.details ?? [])),
+    ],
+    [absencesQuery.data, sanctionsQuery.data]
+  );
+
+  // Shared, single-flight, offline-safe name resolution (never re-triggers
+  // from its own result object, unlike the previous effect).
   const cachedNamesQuery = useQuery<Record<string, string>>({
     queryKey: ["cached_element_names"],
     queryFn: () => getCachedElementNames(),
@@ -163,67 +165,10 @@ export default function AbsencesScreen() {
     refetchOnReconnect: false,
   });
 
-  const moduleMappingsQuery = useQuery({
-    queryKey: ["absence_name_mappings", profile?.administrative_info],
-    queryFn: withReactQueryAuthHandler(
-      async () => {
-        try {
-          const cachedNames = await getCachedElementNames();
-          const mapping: Record<string, string> = { ...cachedNames };
-
-          const absences = (absencesQuery.data as any)?.details || [];
-          const sanctionsData = sanctionsQuery.data as any;
-          const sanctions = Array.isArray(sanctionsData) ? sanctionsData : (sanctionsData?.details || []);
-          
-          if (!profile?.administrative_info) return mapping;
-
-          const admin = profile.administrative_info;
-          const F = admin.Filière || admin.Filiere;
-          const targets = buildModuleTargets(F);
-
-          // Fetch sequentially to avoid CSRF races and JS thread freezes.
-          for (const target of targets) {
-            const [N, FS, S] = target.split("|");
-            try {
-              const modulesObj = await schoolAppClient.getModules(N, FS, S);
-              if (modulesObj && typeof modulesObj === 'object') {
-                Object.entries(modulesObj).forEach(([modCode, modData]: [string, any]) => {
-                  if (!modData) return;
-                  const moduleName = modData.intitule || modData.Intitule || modData.name || modData.Name;
-                  if (moduleName) mapping[modCode] = moduleName;
-
-                  if (modData.elements && Array.isArray(modData.elements)) {
-                    modData.elements.forEach((elem: any) => {
-                      if (!elem) return;
-                      const elementName = elem.intitule || elem.Intitule || elem.name || elem.Name;
-                      if (elem.code && elementName) mapping[elem.code] = elementName;
-                    });
-                  }
-                });
-              }
-            } catch (e) {
-              console.warn(`[Absences] Failed to fetch modules for ${target}:`, e);
-            }
-          }
-          
-          if (Object.keys(mapping).length > 0) {
-            await setCachedElementNames(mapping);
-          }
-
-          // Track codes still missing a name ("Unknown") so they are re-fetched
-          // from the request again on the next app open.
-          const unresolved = findUnresolvedCodes([...absences, ...sanctions], mapping);
-          await setUnresolvedNameCodes(unresolved);
-
-          return mapping;
-        } catch (error) {
-          console.error("[Absences] Error in moduleMappings query:", error);
-          return {};
-        }
-      },
-      handleUnauthorized
-    ),
-    enabled: !!profile?.administrative_info,
+  const moduleMappingsQuery = useQuery<Record<string, string>>({
+    queryKey: ["absence_name_mappings", identity.filiere],
+    queryFn: () => resolveElementNames(identity.filiere, nameItems),
+    enabled: !!identity.filiere,
     staleTime: Infinity,
     gcTime: Infinity,
     refetchOnMount: false,
@@ -232,11 +177,6 @@ export default function AbsencesScreen() {
   });
 
   const moduleMappings = moduleMappingsQuery.data ?? cachedNamesQuery.data;
-
-  useEffect(() => {
-    if (!lastPollTime) return;
-    void moduleMappingsQuery.refetch();
-  }, [lastPollTime, moduleMappingsQuery]);
 
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.background },

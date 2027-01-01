@@ -6,9 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  LayoutAnimation,
   Platform,
-  UIManager,
   ActivityIndicator,
   KeyboardAvoidingView,
   Animated,
@@ -38,8 +36,9 @@ import {
 } from "@/services/grades";
 import { hapticImpact, hapticSelection } from "@/services/haptics";
 import { usePolling } from "@/contexts/PollingContext";
-import { useNetInfo } from "@react-native-community/netinfo";
-import { withReactQueryAuthHandler, isUnauthorizedError } from "@/services/apiErrorHandler";
+import { withReactQueryAuthHandler } from "@/services/apiErrorHandler";
+import { isNetworkAvailable } from "@/services/connectivity";
+import { getAcademicIdentity } from "@/services/profileInfo";
 import {
   ChevronDown,
   ChevronUp,
@@ -48,10 +47,6 @@ import {
   RotateCcw,
 } from "lucide-react-native";
 import { BlurView } from "expo-blur";
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 const ElementRow = ({ elem, theme, styles, updateMark, getStatusColor }: any) => {
   return (
@@ -116,13 +111,14 @@ export default function CalculesScreen() {
   const styles = useMemo(() => createStyles(theme, scaled), [theme, scaled]);
   const { profile, handleUnauthorized } = useAuth();
   const { lastPollTime, isPolling, poll } = usePolling();
-  const netInfo = useNetInfo();
+  const identity = useMemo(() => getAcademicIdentity(profile), [profile]);
 
   useEffect(() => {
     if (!lastPollTime) return;
     void modulesLookupQuery.refetch();
     void currentElemsQuery.refetch();
     void historyElemsQuery.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastPollTime]);
 
   const [selNiveau, setSelNiveau] = useState("1A");
@@ -158,7 +154,7 @@ export default function CalculesScreen() {
           return calculatorCache.filieres;
         }
 
-        if (netInfo.isInternetReachable !== false) {
+        if (await isNetworkAvailable()) {
           await poll(false);
           const refreshed = await getCachedData("filieres");
           if (refreshed) {
@@ -189,8 +185,9 @@ export default function CalculesScreen() {
 
         // Skip the network fetch entirely when offline so the UNAUTHORIZED
         // error (thrown by the package when it can't reach the portal) doesn't
-        // bypass the cache fallback below.
-        if (netInfo.isInternetReachable !== false) {
+        // bypass the cache fallback below. Network/portal failures also fall
+        // through to cache instead of propagating.
+        if (await isNetworkAvailable()) {
           try {
             const freshData = await schoolAppClient.getModules(selNiveau, selFiliere, selSemestre);
             const hasContent = freshData && ((Array.isArray(freshData) && freshData.length > 0) || (typeof freshData === 'object' && Object.keys(freshData).length > 0));
@@ -204,9 +201,7 @@ export default function CalculesScreen() {
               return freshData;
             }
           } catch (e: any) {
-            if (isUnauthorizedError(e)) {
-              throw e;
-            }
+            console.warn("[Calcules] Live fetch failed; falling back to cache:", e?.message);
           }
         }
 
@@ -286,7 +281,7 @@ export default function CalculesScreen() {
           return calculatorState.currentElems;
         }
 
-        if (netInfo.isInternetReachable !== false) {
+        if (await isNetworkAvailable()) {
           await poll(false);
         }
         const refreshed = await getCachedData("currentElems");
@@ -337,7 +332,7 @@ export default function CalculesScreen() {
           return calculatorState.historyElems;
         }
 
-        if (netInfo.isInternetReachable !== false) {
+        if (await isNetworkAvailable()) {
           await poll(false);
         }
         const refreshed = await getCachedData("allElems");
@@ -358,18 +353,16 @@ export default function CalculesScreen() {
   });
 
   useEffect(() => {
-    if (profile?.administrative_info) {
-      const admin = profile.administrative_info;
-      setSelNiveau(admin.Niveau || "1A");
-      const userF = admin.Filière || admin.Filiere;
+    if (identity.niveau || identity.filiere) {
+      if (identity.niveau) setSelNiveau(identity.niveau);
       if (filieresQuery.data) {
-        const match = (filieresQuery.data as any[]).find(f => f.Code === userF || f.Intitule === userF);
-        setSelFiliere(match?.Code || (filieresQuery.data as any[])[0]?.Code || "");
-      } else if (userF) {
-        setSelFiliere(userF);
+        const match = (filieresQuery.data as any[]).find(f => f.Code === identity.filiere || f.Intitule === identity.filiere);
+        setSelFiliere(match?.Code || (filieresQuery.data as any[])[0]?.Code || identity.filiere || "");
+      } else if (identity.filiere) {
+        setSelFiliere(identity.filiere);
       }
     }
-  }, [profile, filieresQuery.data]);
+  }, [identity, filieresQuery.data]);
 
   useEffect(() => {
     marksLoadedRef.current = false;
@@ -423,7 +416,6 @@ export default function CalculesScreen() {
   }, [userMarks, calculatorSelection, selNiveau, selFiliere, selSemestre]);
 
   const toggleModule = (code: string) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpandedModules(prev => ({ ...prev, [code]: !prev[code] }));
     hapticSelection();
   };
@@ -466,7 +458,10 @@ export default function CalculesScreen() {
     return map;
   }, [historyElemsQuery.data, currentElemsQuery.data]);
 
-  const modulesLookup = (modulesLookupQuery.data as ModuleLookup) || {};
+  const modulesLookup = useMemo(
+    () => (modulesLookupQuery.data as ModuleLookup) || {},
+    [modulesLookupQuery.data]
+  );
 
   const calculatedData = useMemo(() => {
     return computeSimulatorResult(modulesLookup, resultsMap, userMarks);

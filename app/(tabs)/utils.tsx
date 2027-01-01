@@ -1,14 +1,10 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  LayoutAnimation,
-  Platform,
-  UIManager,
-  Dimensions,
   ActivityIndicator,
   BackHandler,
 } from "react-native";
@@ -17,31 +13,20 @@ import { useTheme } from "@/themes/ThemeContext";
 import { Stack } from "expo-router";
 import { schoolAppClient } from "@/api/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useNetInfo } from "@react-native-community/netinfo";
 import {
   ChevronRight,
   ChevronLeft,
-  BookOpen,
   GraduationCap,
-  Search,
   Library,
-  Network,
   Activity,
   CheckCircle2,
   XCircle,
-  FileText,
-  Clock,
-  ChevronDown
 } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { getCachedData, getCachedModules, setCachedModules } from "@/services/cache";
 import { withReactQueryAuthHandler } from "@/services/apiErrorHandler";
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
-const { width } = Dimensions.get("window");
+import { isNetworkAvailable } from "@/services/connectivity";
+import { getAcademicIdentity } from "@/services/profileInfo";
 
 type Utility = "filieres" | "modules" | "status";
 
@@ -49,11 +34,11 @@ export default function UtilsScreen() {
   const { theme } = useTheme();
   const { profile, handleUnauthorized } = useAuth();
   const [activeUtil, setActiveUtil] = useState<Utility | null>(null);
+  const identity = useMemo(() => getAcademicIdentity(profile), [profile]);
 
   const [selNiveau, setSelNiveau] = useState("1A");
   const [selFiliere, setSelFiliere] = useState("");
   const [selSemestre, setSelSemestre] = useState("S1");
-  const netInfo = useNetInfo();
 
   const filieresQuery = useQuery({
     queryKey: ["all_filieres"],
@@ -73,18 +58,17 @@ export default function UtilsScreen() {
         console.log(`[Utils] Loading modules for ${cacheKey}`);
 
         try {
+          if (!(await isNetworkAvailable())) {
+            throw new Error("offline");
+          }
           console.log(`[Utils] Attempting fresh fetch for ${cacheKey}...`);
           const freshData = await schoolAppClient.getModules(selNiveau, selFiliere, selSemestre);
           const hasContent = freshData && ((Array.isArray(freshData) && freshData.length > 0) || (typeof freshData === 'object' && Object.keys(freshData).length > 0));
 
           if (hasContent) {
             console.log(`[Utils] Got fresh data for ${cacheKey}`);
-            if (!(netInfo.isInternetReachable === false)) {
-              await setCachedModules(selNiveau, selFiliere, selSemestre, freshData);
-              console.log(`[Utils] Cached fresh data for ${cacheKey}`);
-            } else {
-              console.log(`[Utils] Offline, not caching for ${cacheKey}`);
-            }
+            await setCachedModules(selNiveau, selFiliere, selSemestre, freshData);
+            console.log(`[Utils] Cached fresh data for ${cacheKey}`);
             return freshData;
           }
         } catch (e) {
@@ -128,7 +112,7 @@ export default function UtilsScreen() {
             latency: Date.now() - start,
             time: new Date().toLocaleTimeString()
           };
-        } catch (e) {
+        } catch {
           return { online: false, latency: 0, time: new Date().toLocaleTimeString() };
         }
       },
@@ -141,13 +125,12 @@ export default function UtilsScreen() {
 
   useEffect(() => {
     if (filieresQuery.data && Array.isArray(filieresQuery.data) && !selFiliere) {
-      const admin = profile?.administrative_info;
-      const userF = admin?.Filière || admin?.Filiere;
+      const userF = identity.filiere;
       const data = filieresQuery.data as any[];
-      const match = data.find((f: any) => f.Code === userF);
+      const match = data.find((f: any) => f.Code === userF || f.Intitule === userF);
       setSelFiliere(match?.Code || data[0]?.Code || "");
     }
-  }, [filieresQuery.data, profile, selFiliere]);
+  }, [filieresQuery.data, identity.filiere, selFiliere]);
 
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.background },
@@ -191,7 +174,6 @@ export default function UtilsScreen() {
   });
 
   const handleBack = () => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setActiveUtil(null);
   };
 
@@ -378,7 +360,7 @@ export default function UtilsScreen() {
           <View>
             <TouchableOpacity
               style={styles.menuCard}
-              onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setActiveUtil("modules"); }}
+              onPress={() => setActiveUtil("modules")}
               activeOpacity={0.7}
             >
               <View style={[styles.iconBg, { backgroundColor: '#4D96FF20' }]}><Library size={24} color="#4D96FF" /></View>
@@ -391,7 +373,7 @@ export default function UtilsScreen() {
 
             <TouchableOpacity
               style={styles.menuCard}
-              onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setActiveUtil("filieres"); }}
+              onPress={() => setActiveUtil("filieres")}
               activeOpacity={0.7}
             >
               <View style={[styles.iconBg, { backgroundColor: '#6BCB7720' }]}><GraduationCap size={24} color="#6BCB77" /></View>
@@ -404,7 +386,7 @@ export default function UtilsScreen() {
 
             <TouchableOpacity
               style={styles.menuCard}
-              onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setActiveUtil("status"); }}
+              onPress={() => setActiveUtil("status")}
               activeOpacity={0.7}
             >
               <View style={[styles.iconBg, { backgroundColor: '#FFD93D20' }]}><Activity size={24} color="#FFD93D" /></View>

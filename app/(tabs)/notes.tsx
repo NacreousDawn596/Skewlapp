@@ -5,9 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  LayoutAnimation,
-  Platform,
-  UIManager,
   Dimensions,
   ActivityIndicator,
   RefreshControl,
@@ -18,7 +15,6 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { useTheme } from "@/themes/ThemeContext";
 import { Stack } from "expo-router";
-import { schoolAppClient } from "@/api/client";
 import {
   ChevronLeft,
   Book,
@@ -32,15 +28,19 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { usePolling } from "@/contexts/PollingContext";
 import { useQuery } from "@tanstack/react-query";
-import { getCachedData, getCachedElementNames, setCachedElementNames, findUnresolvedCodes, setUnresolvedNameCodes, buildModuleTargets } from "@/services/cache";
+import { getCachedData, getCachedElementNames } from "@/services/cache";
 import { withReactQueryAuthHandler } from "@/services/apiErrorHandler";
+import { getAcademicIdentity } from "@/services/profileInfo";
+import { resolveElementNames } from "@/services/nameResolver";
+import {
+  fetchItemStats,
+  formatStatLabel,
+  isImportantStat,
+  StatsKind,
+} from "@/services/stats";
 import { getPassingThreshold, buildSemesterTrend } from "@/services/grades";
 import GradeTrendChart from "@/components/GradeTrendChart";
 import { hapticSelection } from "@/services/haptics";
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 const { width } = Dimensions.get("window");
 
@@ -154,22 +154,28 @@ export default function NotesScreen() {
   const [itemType, setItemType] = useState<"element" | "module" | "semester" | "year">("element");
   const { lastPollTime, isPolling, poll } = usePolling();
   const [hasPolledCategory, setHasPolledCategory] = useState<Set<Category>>(new Set());
+  const identity = useMemo(() => getAcademicIdentity(profile), [profile]);
 
   useEffect(() => {
     if (!selectedCategory || hasPolledCategory.has(selectedCategory)) {
       return;
     }
-    
+
+    let cancelled = false;
     const checkAndPoll = async () => {
       const cached = await getCachedData(selectedCategory);
       if (!cached) {
-        console.log(`[Notes] No cache for ${selectedCategory}, triggering poll...`);
         await poll(false);
-        setHasPolledCategory(prev => new Set([...prev, selectedCategory]));
+      }
+      if (!cancelled) {
+        setHasPolledCategory((prev) => new Set([...prev, selectedCategory]));
       }
     };
-    
+
     void checkAndPoll();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedCategory, poll, hasPolledCategory]);
 
   const dataQuery = useQuery({
@@ -192,9 +198,10 @@ export default function NotesScreen() {
   useEffect(() => {
     if (!lastPollTime) return;
     void dataQuery.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastPollTime]);
 
-  const studentNiveau = profile?.administrative_info?.Niveau ?? null;
+  const studentNiveau = identity.niveau;
 
   const trendQuery = useQuery({
     queryKey: ["trend_semestres"],
@@ -275,11 +282,16 @@ export default function NotesScreen() {
     return found || "Unknown";
   };
 
-  const filiere = profile?.administrative_info?.Filière || profile?.administrative_info?.Filiere || "";
-  const targets = useMemo(() => buildModuleTargets(filiere), [filiere]);
-  const targetsKey = targets.join("|");
+  const nameItems = useMemo(() => {
+    const all = [dataQuery.data, trendQuery.data].flatMap((data) =>
+      Array.isArray(data) ? data : []
+    );
+    return all;
+  }, [dataQuery.data, trendQuery.data]);
 
-  // Fast, cached name map — shown immediately while the full fetch runs.
+  // Shared, single-flight, offline-safe name resolution for both current and
+  // historical elements/modules. Never depends on React Query result objects
+  // (that used to trigger an infinite refetch loop and crash on tab switches).
   const cachedNamesQuery = useQuery<Record<string, string>>({
     queryKey: ["cached_element_names"],
     queryFn: () => getCachedElementNames(),
@@ -290,53 +302,10 @@ export default function NotesScreen() {
     refetchOnReconnect: false,
   });
 
-  const moduleMappingsQuery = useQuery({
-    queryKey: ["global_name_mappings", targetsKey],
-    queryFn: withReactQueryAuthHandler(
-      async () => {
-        const cachedNames = await getCachedElementNames();
-        const mapping: Record<string, string> = { ...cachedNames };
-
-        if (targets.length === 0) {
-          return mapping;
-        }
-
-        // 🔥 OPTIMIZATION: Limited concurrency/Sequential fetch to avoid JS thread freeze
-        for (const target of targets) {
-          const [N, F, S] = target.split("|");
-          try {
-            const modulesObj = await schoolAppClient.getModules(N, F, S);
-            if (modulesObj && typeof modulesObj === 'object') {
-              Object.entries(modulesObj).forEach(([modCode, modData]: [string, any]) => {
-                const moduleName = modData.intitule || modData.Intitule || modData.name || modData.Name;
-                if (moduleName) {
-                  mapping[modCode] = moduleName;
-                }
-                if (Array.isArray(modData.elements)) {
-                  modData.elements.forEach((elem: any) => {
-                    const elementName = elem.intitule || elem.Intitule || elem.name || elem.Name;
-                    if (elem.code && elementName) mapping[elem.code] = elementName;
-                  });
-                }
-              });
-            }
-          } catch (e) { }
-        }
-
-        if (Object.keys(mapping).length > 0) {
-          await setCachedElementNames(mapping);
-        }
-
-        // Track codes still missing a name ("Unknown") so they are re-fetched
-        // from the request again on the next app open.
-        const unresolved = findUnresolvedCodes(dataQuery.data, mapping);
-        await setUnresolvedNameCodes(unresolved);
-
-        return mapping;
-      },
-      handleUnauthorized
-    ),
-    enabled: targets.length > 0,
+  const moduleMappingsQuery = useQuery<Record<string, string>>({
+    queryKey: ["global_name_mappings", identity.filiere],
+    queryFn: () => resolveElementNames(identity.filiere, nameItems),
+    enabled: !!identity.filiere,
     staleTime: Infinity,
     gcTime: Infinity,
     refetchOnMount: false,
@@ -345,11 +314,6 @@ export default function NotesScreen() {
   });
 
   const moduleMappings = moduleMappingsQuery.data ?? cachedNamesQuery.data;
-
-  useEffect(() => {
-    if (!lastPollTime) return;
-    void moduleMappingsQuery.refetch();
-  }, [lastPollTime, moduleMappingsQuery]);
 
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.background },
@@ -380,76 +344,25 @@ export default function NotesScreen() {
   });
 
   const { data: statsData, isLoading: statsLoading } = useQuery({
-    queryKey: ["element_stats", selectedItem?.CodeElem || selectedItem?.CodeMod, statsType, itemType],
-    queryFn: withReactQueryAuthHandler(
-      async () => {
-        if (!selectedItem) return null;
-        
-        try {
-          const code = selectedItem.CodeElem || selectedItem.CodeMod;
-          console.log("🔍 Stats Query - code:", code, "type:", statsType, "itemType:", itemType);
-          
-          if (!code) return null;
-
-          let stats = null;
-
-          if (itemType === "element") {
-            console.log("🔍 Fetching current element notes...");
-            const elems = await schoolAppClient.getCurrentElemNote();
-            console.log("🔍 Got", elems?.length || 0, "current element notes");
-            
-            const elem = Array.isArray(elems) ? elems.find((e: any) => e.CodeElem === code) : null;
-            console.log("🔍 Element found?", !!elem);
-            
-            if (elem) {
-              console.log("🔍 Element type:", elem.constructor.name);
-              console.log("🔍 Element methods:", {
-                ccStats: typeof elem.ccStats,
-                exStats: typeof elem.exStats,
-                tpStats: typeof elem.tpStats,
-                moyStats: typeof elem.moyStats
-              });
-
-              if (statsType === "cc" && typeof elem.ccStats === "function") {
-                console.log("🔍 Calling ccStats()");
-                stats = await elem.ccStats();
-              } else if (statsType === "ex" && typeof elem.exStats === "function") {
-                console.log("🔍 Calling exStats()");
-                stats = await elem.exStats();
-              } else if (statsType === "tp" && typeof elem.tpStats === "function") {
-                console.log("🔍 Calling tpStats()");
-                stats = await elem.tpStats();
-              } else if (statsType === "moy" && typeof elem.moyStats === "function") {
-                console.log("🔍 Calling moyStats()");
-                stats = await elem.moyStats();
-              }
-            }
-          } else if (itemType === "module") {
-            console.log("🔍 Fetching current module notes...");
-            const mods = await schoolAppClient.getCurrentModNote();
-            console.log("🔍 Got", mods?.length || 0, "current module notes");
-            
-            const mod = Array.isArray(mods) ? mods.find((m: any) => m.CodeMod === code) : null;
-            console.log("🔍 Module found?", !!mod, "has stats?", mod?.stats ? "yes" : "no");
-            
-            if (mod && typeof mod.stats === "function") {
-              console.log("🔍 Calling module stats()");
-              stats = await mod.stats();
-            }
-          }
-
-          console.log("🔍 Final stats:", stats);
-          return stats || null;
-        } catch (e) {
-          console.error("❌ Failed to fetch stats:", e);
-          return null;
-        }
-      },
-      handleUnauthorized
-    ),
+    queryKey: [
+      "item_stats",
+      itemType,
+      selectedItem?.CodeElem || selectedItem?.CodeMod || selectedItem?.Semestre || selectedItem?.Niveau,
+      selectedItem?.AU,
+      statsType,
+    ],
+    queryFn: () =>
+      fetchItemStats(
+        itemType as StatsKind,
+        selectedItem,
+        statsType
+      ),
     enabled: statsModalVisible && !!selectedItem,
     staleTime: Infinity,
-    gcTime: Infinity,
+    gcTime: 5 * 60 * 1000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   const handleStatsPress = (type: "element" | "module" | "semester" | "year", item: any, subType?: "cc" | "ex" | "tp" | "moy") => {
@@ -565,21 +478,24 @@ export default function NotesScreen() {
                 <ActivityIndicator color={theme.accent} style={{ marginVertical: 20 }} />
               ) : statsData ? (
                 <View>
-                  {Object.entries(statsData).map(([key, value]: [string, any], index) => {
-                    const keyLower = key.toLowerCase();
-                    const isImportantMetric = keyLower === "votre_note" || keyLower === "moyenne_promo" || keyLower === "min" || keyLower === "max";
+                  {Object.entries(statsData as Record<string, any>).map(([key, value], index) => {
+                    const important = isImportantStat(key);
                     const numValue = typeof value === 'number' ? value : null;
                     let valueColor = theme.accent;
-                    
-                    if (isImportantMetric && numValue !== null) {
+
+                    if (important && numValue !== null) {
                       valueColor = numValue < getPassingThreshold(studentNiveau) ? "#FF6B6B" : "#6BCB77";
                     }
-                    
+
                     return (
                       <View key={index} style={styles.statsRow}>
-                        <Text style={styles.statsLabel}>{key}</Text>
+                        <Text style={styles.statsLabel}>{formatStatLabel(key)}</Text>
                         <Text style={[styles.statsValue, { color: valueColor }]}>
-                          {typeof value === 'number' ? (Number.isInteger(value) ? value : value.toFixed(2)) : value || "N/A"}
+                          {numValue !== null
+                            ? Number.isInteger(numValue)
+                              ? numValue
+                              : numValue.toFixed(2)
+                            : value || "N/A"}
                         </Text>
                       </View>
                     );

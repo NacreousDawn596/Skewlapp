@@ -19,7 +19,7 @@ import {
 } from "@/services/notificationNavigation";
 import { configureHaptics } from "@/services/haptics";
 import { getPollingSettings } from "@/services/polling";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, AppState } from "react-native";
 import { Lock } from "lucide-react-native";
 
 SplashScreen.preventAutoHideAsync();
@@ -32,6 +32,8 @@ function RootLayoutNav() {
   const router = useRouter();
   const rootNavState = useRootNavigationState();
   const [isAuthenticating, setIsAuthenticating] = React.useState(false);
+  const authenticatingRef = useRef(false);
+  const autoPromptedRef = useRef(false);
 
   const isLockedRef = useRef(isLocked);
   const navigatorReadyRef = useRef(false);
@@ -112,19 +114,48 @@ function RootLayoutNav() {
     }
   }, [isLocked, navigatorReady, navigateToDestination]);
 
-  const handleUnlock = React.useCallback(async () => {
-    if (isAuthenticating) return;
+  const runUnlock = React.useCallback(async () => {
+    if (authenticatingRef.current) return;
+    authenticatingRef.current = true;
     setIsAuthenticating(true);
-    await unlock();
-    setIsAuthenticating(false);
-  }, [unlock, isAuthenticating]);
-
-  // Auto-trigger biometric prompt when locked
-  useEffect(() => {
-    if (isLocked) {
-      handleUnlock();
+    try {
+      await unlock();
+    } finally {
+      authenticatingRef.current = false;
+      setIsAuthenticating(false);
     }
-  }, [isLocked, handleUnlock]);
+  }, [unlock]);
+
+  // Trigger the sensor once per lock transition, and only once the app is
+  // active (the prompt fails or silently no-ops while backgrounded/launching).
+  // A cancelled scan must not re-prompt automatically; the user retries via
+  // the button.
+  useEffect(() => {
+    if (!isLocked) {
+      autoPromptedRef.current = false;
+      return;
+    }
+
+    const triggerOnce = () => {
+      if (autoPromptedRef.current) return;
+      autoPromptedRef.current = true;
+      void runUnlock();
+    };
+
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") triggerOnce();
+    });
+
+    if (AppState.currentState === "active") {
+      const timer = setTimeout(triggerOnce, 250);
+      return () => {
+        clearTimeout(timer);
+        subscription.remove();
+      };
+    }
+
+    return () => subscription.remove();
+  }, [isLocked, runUnlock]);
 
   if (isLocked) {
     return (
@@ -138,7 +169,7 @@ function RootLayoutNav() {
         </Text>
         <TouchableOpacity
           style={[styles.unlockButton, { backgroundColor: theme.accent }]}
-          onPress={handleUnlock}
+          onPress={runUnlock}
           disabled={isAuthenticating}
           activeOpacity={0.8}
         >

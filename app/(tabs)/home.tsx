@@ -1,7 +1,6 @@
 import { useNetInfo } from "@react-native-community/netinfo";
-import { WifiOff } from "lucide-react-native";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -19,6 +18,8 @@ import { usePolling } from "@/contexts/PollingContext";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getActivityFeed, clearActivityFeed } from "@/services/activity";
 import { getCachedData } from "@/services/cache";
+import { isNetworkAvailable } from "@/services/connectivity";
+import { getAcademicIdentity, formatSectionGroupe } from "@/services/profileInfo";
 import { getPollingSettings, savePollingSettings } from "@/services/polling";
 import { ActivityItem } from "@/types/api";
 import { Stack, useRouter } from "expo-router";
@@ -32,7 +33,7 @@ import {
   Clock,
   FileText,
   User,
-  ChevronRight as ChevronRightIcon,
+  WifiOff,
 } from "lucide-react-native";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -72,6 +73,8 @@ export default function HomeScreen() {
   const { lastPollTime, isPolling, poll } = usePolling();
   const router = useRouter();
   const netInfo = useNetInfo();
+  const identity = useMemo(() => getAcademicIdentity(profile), [profile]);
+  const sectionGroupe = formatSectionGroupe(identity);
 
   const activityQuery = useQuery({
     queryKey: ["activity"],
@@ -120,6 +123,7 @@ export default function HomeScreen() {
     void absencesQuery.refetch();
     void sanctionsQuery.refetch();
     void activityQuery.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastPollTime]);
 
   const pollingSettingsQuery = useQuery({
@@ -348,33 +352,41 @@ export default function HomeScreen() {
   // 🔥 OPTIMIZATION: Use useQuery to fetch avatar with the library's CookieJar.
   // This ensures we use the correct session and can cache the result.
   const avatarQuery = useQuery({
-    queryKey: ["avatar", profile?.administrative_info?.Code],
+    queryKey: ["avatar", identity.code],
     queryFn: async () => {
-      if (!profile?.administrative_info?.Code) return null;
+      if (!identity.code) return null;
+      const sessionId = profile?.session_id;
+      if (!sessionId) return null;
+      if (!(await isNetworkAvailable())) return null;
 
-      const code = profile.administrative_info.Code;
-      // We fetch via schoolAppClient to benefit from the central CookieJar
-      // but we need a custom fetch or method since get() returns JSON usually.
-      // However, for simplicity, we'll use a direct fetch with the cookies from the jar.
-      const url = `https://schoolapp.ensam-umi.ac.ma/getphoto/${code}`;
-      const response = await fetch(url, {
-        headers: {
-          Cookie: `JSESSIONID=${profile.session_id}`,
-          Referer: "https://schoolapp.ensam-umi.ac.ma/index",
-        },
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const url = `https://schoolapp.ensam-umi.ac.ma/getphoto/${identity.code}`;
+        const response = await fetch(url, {
+          signal: controller.signal,
+          headers: {
+            Cookie: `JSESSIONID=${sessionId}`,
+            Referer: "https://schoolapp.ensam-umi.ac.ma/index",
+          },
+        });
 
-      if (!response.ok) return null;
+        if (!response.ok) return null;
 
-      const blob = await response.blob();
-      return new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
+        const blob = await response.blob();
+        return new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.onerror = () => resolve(null as any);
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
     },
-    enabled: !!profile?.administrative_info?.Code,
+    enabled: !!identity.code && netInfo.isInternetReachable !== false,
     staleTime: 24 * 60 * 60 * 1000, // Cache for 24 hours
     gcTime: 24 * 60 * 60 * 1000,
   });
@@ -462,7 +474,7 @@ export default function HomeScreen() {
               </Text>
               <View style={styles.statusBadge}>
                 <Text style={styles.statusText}>
-                  {profile?.administrative_info?.Code || "Étudiant Actif"}
+                  {identity.code || "Étudiant Actif"}
                 </Text>
               </View>
               {lastPollTime && (
@@ -526,7 +538,7 @@ export default function HomeScreen() {
               </View>
               <View>
                 <Text style={styles.infoLabel}>Programme / Filière</Text>
-                <Text style={styles.infoValue}>{profile?.administrative_info?.Filière || "N/A"}</Text>
+                <Text style={styles.infoValue}>{identity.filiere || "N/A"}</Text>
               </View>
             </View>
             <View style={styles.infoRow}>
@@ -535,7 +547,7 @@ export default function HomeScreen() {
               </View>
               <View>
                 <Text style={styles.infoLabel}>Niveau</Text>
-                <Text style={styles.infoValue}>{profile?.administrative_info?.Niveau || "N/A"}</Text>
+                <Text style={styles.infoValue}>{identity.niveau || "N/A"}</Text>
               </View>
             </View>
             <View style={[styles.infoRow, { marginBottom: 0 }]}>
@@ -544,9 +556,7 @@ export default function HomeScreen() {
               </View>
               <View>
                 <Text style={styles.infoLabel}>Section / Groupe</Text>
-                <Text style={styles.infoValue}>
-                  {profile?.administrative_info?.Section} - {profile?.administrative_info?.["Sous Groupe"] || "N/A"}
-                </Text>
+                <Text style={styles.infoValue}>{sectionGroupe || "N/A"}</Text>
               </View>
             </View>
           </View>

@@ -84,6 +84,83 @@ export const setCachedElementNames = async (names: Record<string, string>): Prom
   }
 };
 
+/*
+ * Fetched (niveau|filiere|semestre) targets for module-name resolution.
+ * A target that already succeeded never needs to be requested again, which
+ * keeps the whole-module-plan fetch (for "Unknown" element/module names)
+ * incremental and offline-friendly.
+ */
+const NAME_TARGETS_KEY = "skewl_name_targets_fetched";
+
+export const getFetchedNameTargets = async (): Promise<string[]> => {
+  try {
+    const cached = await AsyncStorage.getItem(NAME_TARGETS_KEY);
+    const parsed = cached ? JSON.parse(cached) : [];
+    return Array.isArray(parsed) ? parsed.filter((t) => typeof t === "string") : [];
+  } catch (error) {
+    console.error("Failed to load fetched name targets:", error);
+    return [];
+  }
+};
+
+export const addFetchedNameTargets = async (targets: string[]): Promise<void> => {
+  if (targets.length === 0) return;
+  try {
+    const existing = await getFetchedNameTargets();
+    const merged = Array.from(new Set([...existing, ...targets]));
+    await AsyncStorage.setItem(NAME_TARGETS_KEY, JSON.stringify(merged));
+  } catch (error) {
+    console.error("Failed to save fetched name targets:", error);
+  }
+};
+
+/*
+ * Cached module/element statistics, keyed by what was asked for, so stats
+ * stay available offline once fetched (network stats are the only ones that
+ * need the portal).
+ */
+const STATS_CACHE_PREFIX = "skewl_stats_";
+
+export interface CachedStats {
+  data: Record<string, unknown>;
+  at: number;
+}
+
+export const buildStatsCacheKey = (
+  kind: "element" | "module" | "semester" | "year",
+  code: string,
+  au: string | null,
+  evalType: string
+): string => {
+  return [kind, code, au ?? "", evalType].join("|");
+};
+
+export const getCachedStats = async (
+  key: string
+): Promise<Record<string, unknown> | null> => {
+  try {
+    const cached = await AsyncStorage.getItem(`${STATS_CACHE_PREFIX}${key}`);
+    if (!cached) return null;
+    const parsed = JSON.parse(cached) as CachedStats;
+    return parsed.data ?? null;
+  } catch (error) {
+    console.error("Failed to load cached stats:", error);
+    return null;
+  }
+};
+
+export const setCachedStats = async (
+  key: string,
+  data: Record<string, unknown>
+): Promise<void> => {
+  try {
+    const entry: CachedStats = { data, at: Date.now() };
+    await AsyncStorage.setItem(`${STATS_CACHE_PREFIX}${key}`, JSON.stringify(entry));
+  } catch (error) {
+    console.error("Failed to cache stats:", error);
+  }
+};
+
 const UNRESOLVED_NAMES_KEY = "skewl_element_names_unresolved";
 
 export const setUnresolvedNameCodes = async (codes: string[]): Promise<void> => {
@@ -280,10 +357,31 @@ export const buildCalculatorElementNames = (
   return names;
 };
 
+/** Collect module/element names already stored in any cached study plan. */
+export const getAllCachedModuleNames = async (): Promise<Record<string, string>> => {
+  const names: Record<string, string> = {};
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((k) =>
+      k.startsWith(MODULES_CACHE_PREFIX)
+    );
+    if (keys.length === 0) return names;
+    const pairs = await AsyncStorage.multiGet(keys);
+    for (const [, raw] of pairs) {
+      if (!raw) continue;
+      try {
+        Object.assign(names, buildCalculatorElementNames(JSON.parse(raw)));
+      } catch {}
+    }
+  } catch (error) {
+    console.error("Failed to collect cached module names:", error);
+  }
+  return names;
+};
+
 export const clearAllCache = async (): Promise<void> => {
   try {
     const keys = await AsyncStorage.getAllKeys();
-    const skewlKeys = keys.filter(k => k.startsWith(CACHE_PREFIX) || k.startsWith(MODULES_CACHE_PREFIX) || k === ACTIVITY_KEY || k === NAMES_CACHE_KEY || k === UNRESOLVED_NAMES_KEY || k.startsWith("calc_storage_") || k === CALCULATOR_STATE_KEY);
+    const skewlKeys = keys.filter(k => k.startsWith(CACHE_PREFIX) || k.startsWith(MODULES_CACHE_PREFIX) || k.startsWith(STATS_CACHE_PREFIX) || k === ACTIVITY_KEY || k === NAMES_CACHE_KEY || k === UNRESOLVED_NAMES_KEY || k === NAME_TARGETS_KEY || k.startsWith("calc_storage_") || k === CALCULATOR_STATE_KEY);
     await AsyncStorage.multiRemove(skewlKeys);
     console.log("🧹 All app caches cleared");
   } catch (error) {

@@ -1,7 +1,7 @@
 {
   "name": "skewlapp",
   "main": "expo-router/entry",
-  "version": "5.1.3",
+  "version": "5.1.4",
   "author": {
     "name": "Aferiad Kamal",
     "email": "kamal@aferiad.com"

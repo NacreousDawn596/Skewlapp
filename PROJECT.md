@@ -2,7 +2,7 @@
 
 > Auto-generated exhaustive reference of this codebase. Read this instead of re-reading every file.
 >
-> **Last updated for v5.1.1.**
+> **Last updated for v5.1.4.**
 
 ---
 
@@ -14,7 +14,7 @@
 |---|---|
 | Name | `skewlapp` |
 | Display name | SkewlApp Mobile |
-| Version | `5.1.1` (`versionCode 50101`) |
+| Version | `5.1.4` (`versionCode 50104`) |
 | Platform | iOS + Android + Web (Expo managed workflow) |
 | Language | TypeScript (`strict: true`) |
 | License | MIT — Copyright (c) 2026 Aferiad Kamal |
@@ -363,7 +363,7 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 ## 12. Configuration Files
 
 ### `app.json` (Expo)
-- `version: 5.1.1`, `android.versionCode: 50101`, `newArchEnabled: true`, `userInterfaceStyle: automatic`, `orientation: portrait`, `experiments.typedRoutes: true`.
+- `version: 5.1.4`, `android.versionCode: 50104`, `newArchEnabled: true`, `userInterfaceStyle: automatic`, `orientation: portrait`, `experiments.typedRoutes: true`.
 - iOS: `supportsTablet: false`, `UIBackgroundModes: [fetch]`, FaceID usage, `usesNonExemptEncryption: false`.
 - Android permissions: `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `WAKE_LOCK`.
 - Plugins: `expo-router`, `expo-font`, `expo-web-browser`, `expo-background-fetch`, `expo-task-manager`, `expo-secure-store`, `expo-notifications`.
@@ -385,13 +385,17 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 - **Passing threshold** is level-aware: 11/20 (1A–2A), 12/20 (3A–5A); a `"V"` verdict also counts as passing.
 - **RATT** (rattrapage) uses the exact four-candidate `min(11, max(...))` formula; explicit `0` is a valid RATT, `null`/`"--"` is absent.
 - **Privacy masking**: `isGradePrivacyEnabled` masks grade values with `••`.
-- **Offline-first**: all data cached in AsyncStorage; screens read from cache, never network directly.
+- **Offline-first**: all data cached in AsyncStorage; screens read from cache, never network directly. Offline network failures never trigger logout (see `services/connectivity.ts` + `services/apiErrorHandler.ts`); the portal reachability probe runs before any forced logout.
 - **Deduplication**: change-detection + 10s in-memory notification dedup.
 - **`JSESSIONID`** extracted from the cookie jar for direct authenticated image fetch (avatar/photo).
-- **Module name resolution**: fetches `getModules(niveau, filiere, semestre)` for **all** (niveau ∈ 1A–5A) × (semestre ∈ S1/S2) combos via `buildModuleTargets(filiere)` — no code→semester guessing, so element/module names resolve reliably. Names persist across app restarts but are cleared on logout (via `clearAllCache`).
+- **Academic identity**: `getAcademicIdentity` (`services/profileInfo.ts`) resolves Code/Filière/Niveau/Section/Groupe tolerantly across all profile sections (accent/case-insensitive keys, header aliases, combined "Section / Groupe" splitting); used by Home, Notes, Absences, Calcules and Utils.
+- **Module name resolution** (`services/nameResolver.ts`): shared single-flight resolver seeded from cached module plans + absence summaries, then fetches `getModules(niveau, filiere, semestre)` incrementally (user filière first; fetched targets persisted, capped per run, stops after repeated failures). Works offline from cache; names persist across restarts but are cleared on logout (via `clearAllCache`).
+- **Item statistics** (`services/stats.ts`): element/module/semester/year stats are looked up in full history by code + academic year (memoized in AsyncStorage, offline-safe) instead of only current data.
+- **Refetch loops**: never depend on React Query result objects in effect deps — depend on `[lastPollTime]` only (the previous `[lastPollTime, query]` pattern caused infinite refetches and crashes on fast tab switches).
 - **`cleanData`** strips `client`/`_stats` keys to avoid circular JSON serialization.
-- **LayoutAnimation** removed from Notes category switch to avoid Android native crashes.
+- **LayoutAnimation** removed from all tabs (Notes, Absences, Utils, Calcules) to avoid Android native crashes; `UIManager.setLayoutAnimationEnabledExperimental` is never enabled.
 - **BackHandler** manually handled in Notes/Utils for nested navigation + modals.
+- **Biometric lock**: prompt fires once per lock transition and only when the app is `active` (`app/_layout.tsx`); a cancelled scan never auto-reprompts.
 
 ---
 
@@ -411,6 +415,9 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 ## 15. Changelog Highlights
 
 See `CHANGELOG.md` for full history. Summary:
+
+### 5.1.4
+- **Fixed:** offline forced logout (reachability-aware session handling), "Unknown" names via incremental shared resolver, historical Element/Module statistics with ranking, missing Niveau/Section/Groupe resolution, Notes/Absences refetch-loop crash, biometric prompt stacking/silent no-op. Added `services/connectivity.ts`, `services/profileInfo.ts`, `services/nameResolver.ts`, `services/stats.ts` and profile-resolution tests.
 
 ### 5.1.1
 - Removed Feddoul Salma from credits; fixed versionCode/versionName.

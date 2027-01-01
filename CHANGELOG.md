@@ -5,6 +5,19 @@ All notable changes to SkewlApp are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.1.4] - 2027-01-01
+
+### Fixed
+- Offline use no longer logs you out: network failures are distinguished from expired sessions, and all screens (including the simulator) serve cached data while offline.
+- Missing academic info on Home: Niveau and Section/Groupe are now resolved tolerantly from the portal profile (accent/case/variant header spellings).
+- "Unknown" element/module names (history, not "en cours") are resolved by a shared, incremental, single-flight module-plan resolver seeded from cache.
+- Tapping a historical Element/Module now shows real statistics (your note, promo average, ranking, min/max, standard deviation, class size), cached for offline reuse.
+- Tab-spam / first-launch-after-login crash: removed refetch loops in Notes and Absences and dropped `LayoutAnimation` (Android experimental flag) across all tabs.
+- Biometric lock: the sensor is now triggered once per lock (never stacked, never auto-reprompted after a cancel) and only when the app is active.
+
+### Added
+- `services/connectivity.ts`, `services/profileInfo.ts`, `services/nameResolver.ts`, `services/stats.ts` and tests for profile field resolution.
+
 ## [5.1.3] - 2026-11-05
 
 ### Fixed

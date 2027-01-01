@@ -265,10 +265,7 @@ export const pollEndpoint = async (
   const netState = await Network.getNetworkStateAsync();
   if (!netState.isConnected || !netState.isInternetReachable) {
     console.log(`[Polling] Offline, skipping poll for ${endpoint}`);
-    const cachedData = await getCachedData(endpoint);
-    if (cachedData) {
-      return false;
-    }
+    return false;
   }
 
   console.log(`[Polling] Fetching ${endpoint}${silent ? ' (Silent)' : ''}...`);
