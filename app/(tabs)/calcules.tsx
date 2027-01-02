@@ -11,8 +11,8 @@ import {
   KeyboardAvoidingView,
   Animated,
   RefreshControl,
-  Alert,
 } from "react-native";
+import { useAppAlert } from "@/components/AppAlert";
 import { useTheme, useFontScale } from "@/themes/ThemeContext";
 import { isDarkPalette } from "@/themes/palettes";
 import { useAuth } from "@/contexts/AuthContext";
@@ -112,6 +112,7 @@ export default function CalculesScreen() {
   const { profile, handleUnauthorized } = useAuth();
   const { lastPollTime, isPolling, poll } = usePolling();
   const identity = useMemo(() => getAcademicIdentity(profile), [profile]);
+  const [showAlert, alertElement] = useAppAlert();
 
   useEffect(() => {
     if (!lastPollTime) return;
@@ -428,7 +429,7 @@ export default function CalculesScreen() {
 
   // Reset the current selection's marks back to the portal baseline.
   const resetMarks = () => {
-    Alert.alert(
+    showAlert(
       "Réinitialiser le simulateur",
       "Vos notes personnalisées seront effacées et remplacées par les notes du portail.",
       [
@@ -592,6 +593,7 @@ export default function CalculesScreen() {
           </Animated.Text>
         </View>
       </View>
+      {alertElement}
     </KeyboardAvoidingView>
   );
 }

@@ -9,6 +9,7 @@ import { clearAllCache } from "../services/cache";
 import { isNetworkAvailable, isPortalReachable } from "../services/connectivity";
 import { UserProfile } from "../types/api";
 import { getPollingSettings } from "../services/polling";
+import { queryClient } from "../services/queryClient";
 
 interface AuthContextValue {
   isAuthenticated: boolean;
@@ -249,9 +250,13 @@ export const [AuthProvider, useAuth] =
           apiClient.clearCredentials(),
           secureStorage.removeItem(PROFILE_KEY),
           clearAllCache(),
+          // Clears the live portal session: resets the native cookie jar and,
+          // on web, the Worker session token kept in localStorage.
+          schoolAppClient.logout(),
         ]);
       },
       onSuccess: () => {
+        queryClient.clear();
         setProfile(null);
         setIsAuthenticated(false);
       },

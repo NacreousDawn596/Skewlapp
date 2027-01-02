@@ -7,9 +7,9 @@ import {
   TouchableOpacity,
   Switch,
   TextInput,
-  Alert,
   Linking,
 } from "react-native";
+import { useAppAlert } from "@/components/AppAlert";
 import { useTheme, FontSize, useFontScale } from "@/themes/ThemeContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { Stack } from "expo-router";
@@ -54,6 +54,7 @@ export default function SettingsScreen() {
   const styles = React.useMemo(() => createStyles(theme, scaled), [theme, scaled]);
   const { logout, setIsGradePrivacyEnabled, setIsBiometricLockEnabled } = useAuth();
   const { startPolling, stopPolling } = usePolling();
+  const [showAlert, alertElement] = useAppAlert();
 
   const settingsQuery = useQuery({
     queryKey: ["settings"],
@@ -79,7 +80,7 @@ export default function SettingsScreen() {
   }, [settingsQuery.data?.interval]);
 
   const handleLogout = () => {
-    Alert.alert(
+    showAlert(
       "Déconnexion",
       "Êtes-vous sûr de vouloir vous déconnecter ?",
       [
@@ -94,7 +95,7 @@ export default function SettingsScreen() {
   };
 
   const showIntervalWarning = (onConfirm: () => void, onCancel?: () => void) => {
-    Alert.alert(
+    showAlert(
       "Intervalle réduit",
       "Utiliser des intervalles plus courts peut envoyer de nombreuses requêtes au serveur et entraîner la restriction de votre compte. Vous continuez à vos propres risques.",
       [
@@ -109,7 +110,7 @@ export default function SettingsScreen() {
     const current = settingsQuery.data?.interval ?? 45;
 
     if (isNaN(interval) || interval < 1 || interval > 360) {
-      Alert.alert("Intervalle invalide", "Veuillez entrer une valeur entre 1 et 360 minutes");
+      showAlert("Intervalle invalide", "Veuillez entrer une valeur entre 1 et 360 minutes");
       setIntervalInput(String(current));
       return;
     }
@@ -592,6 +593,7 @@ export default function SettingsScreen() {
         visible={showStudentCard}
         onClose={() => setShowStudentCard(false)}
       />
+      {alertElement}
     </View>
   );
 }
