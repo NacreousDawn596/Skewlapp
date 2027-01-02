@@ -10,6 +10,7 @@ import {
   RefreshControl,
   Dimensions,
   Linking,
+  Platform,
   ActivityIndicator,
 } from "react-native";
 import { useTheme, useFontScale } from "@/themes/ThemeContext";
@@ -40,6 +41,7 @@ import relativeTime from "dayjs/plugin/relativeTime";
 import { LinearGradient } from "expo-linear-gradient";
 import { Image } from "expo-image";
 import { withReactQueryAuthHandler } from "@/services/apiErrorHandler";
+import { fetchPortalPhotoDataUrl, portalDocumentUrl } from "@/api/webClient";
 
 dayjs.extend(relativeTime);
 
@@ -355,9 +357,14 @@ export default function HomeScreen() {
     queryKey: ["avatar", identity.code],
     queryFn: async () => {
       if (!identity.code) return null;
+      if (!(await isNetworkAvailable())) return null;
+
+      if (Platform.OS === "web") {
+        return await fetchPortalPhotoDataUrl(identity.code);
+      }
+
       const sessionId = profile?.session_id;
       if (!sessionId) return null;
-      if (!(await isNetworkAvailable())) return null;
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
@@ -494,7 +501,12 @@ export default function HomeScreen() {
             style={styles.statCard}
             onPress={() => {
               const url = profile?.download_links?.attestation_scolarite;
-              if (url) Linking.openURL(`https://schoolapp.ensam-umi.ac.ma${url}`);
+              if (!url) return;
+              if (Platform.OS === "web") {
+                window.open(portalDocumentUrl(url), "_blank", "noopener,noreferrer");
+              } else {
+                Linking.openURL(`https://schoolapp.ensam-umi.ac.ma${url}`);
+              }
             }}
           >
             <FileText size={24} color="#4ECDC4" />

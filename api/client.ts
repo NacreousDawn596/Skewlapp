@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { SchoolAppClient } from "schoolapp";
+import { createWebSchoolAppClient } from "./webClient";
 
 const CREDENTIALS_KEY = "schoolapp_credentials";
 export const PRODUCTION_HOST = "https://schoolapp.ensam-umi.ac.ma";
@@ -32,7 +33,10 @@ class ApiClient {
   public client: SchoolAppClient;
 
   constructor() {
-    this.client = new SchoolAppClient();
+    // On web, the portal is reached through the SkewlApp Worker proxy rather
+    // than directly (CORS + HttpOnly JSESSIONID prevent browser access).
+    this.client =
+      Platform.OS === "web" ? createWebSchoolAppClient() : new SchoolAppClient();
   }
 
   getClient(): SchoolAppClient {

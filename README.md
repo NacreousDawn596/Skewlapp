@@ -142,6 +142,25 @@ npx eas build -p android --profile production   # AAB for Play Store
 
 ---
 
+## 🌐 Web Build
+
+The web app talks to the SchoolApp portal through the Cloudflare Worker in [`worker/`](worker/README.md) — browsers can't call the portal directly (CORS + HttpOnly cookies), so the Worker proxies portal requests with cached, rate-limited sessions and serves the `expo export --platform web` output. Session/data caching on web uses `localStorage`.
+
+```bash
+# one-time: Worker secret
+cd worker && npx wrangler secret put SESSION_SECRET
+
+# export web app, then deploy Worker + static assets
+npx expo export --platform web
+npx wrangler deploy
+
+# or split hosting: set EXPO_PUBLIC_WORKER_URL before exporting
+```
+
+See [`worker/README.md`](worker/README.md) for architecture, endpoints, and local development.
+
+---
+
 ## 🧪 Tests
 
 Pure math and detection logic are unit-tested with **Vitest** (`npm test`):
@@ -163,6 +182,8 @@ Pure math and detection logic are unit-tested with **Vitest** (`npm test`):
 ├── services/     # polling, cache, grades math, haptics, notifications, change detection
 ├── themes/       # palette system + ThemeContext
 ├── types/        # domain types + schoolapp package declaration
+├── api/          # native schoolapp client + web client (Worker/localStorage)
+├── worker/       # Cloudflare Worker: browser ↔ portal proxy, cache, rate limiting
 └── tests/        # Vitest unit tests
 ```
 

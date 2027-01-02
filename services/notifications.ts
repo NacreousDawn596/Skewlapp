@@ -48,6 +48,7 @@ export const scheduleNotification = async (
   body: string,
   data?: Record<string, unknown>
 ): Promise<void> => {
+  if (Platform.OS === "web") return;
   try {
     const now = Date.now();
     const hash = `${title}|${body}`;

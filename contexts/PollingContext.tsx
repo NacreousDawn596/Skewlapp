@@ -2,7 +2,7 @@ import * as BackgroundFetch from "expo-background-fetch";
 import * as TaskManager from "expo-task-manager";
 import createContextHook from "@nkzw/create-context-hook";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, AppStateStatus } from "react-native";
+import { AppState, AppStateStatus, Platform } from "react-native";
 import { useNetInfo } from "@react-native-community/netinfo";
 import * as Network from "expo-network";
 
@@ -174,6 +174,7 @@ export const [PollingProvider, usePolling] =
     /* ---------------------------------------------------------------------- */
 
     const registerBackgroundTask = useCallback(async () => {
+      if (Platform.OS === "web") return;
       const settings = await getPollingSettings();
       // On Android with unrestricted battery, we can try to push it
       // but BackgroundFetch itself is still limited by the OS to ~15m.
@@ -195,6 +196,7 @@ export const [PollingProvider, usePolling] =
     }, []);
 
     const unregisterBackgroundTask = useCallback(async () => {
+      if (Platform.OS === "web") return;
       try {
         await BackgroundFetch.unregisterTaskAsync(BACKGROUND_POLL_TASK);
       } catch (e) {}

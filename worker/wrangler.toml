@@ -1,0 +1,31 @@
+# SkewlApp browser proxy Worker.
+# See README.md in this folder for deploy instructions.
+name = "skewlapp-web"
+main = "skewlapp-worker.js"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Comma-separated list of allowed origins, or "*" for any origin.
+ALLOWED_ORIGIN = "*"
+# Encrypted browser session token lifetime (seconds).
+SESSION_TTL_SECONDS = "7200"
+# Portal response cache TTL (seconds) and maximum upstream requests per minute.
+CACHE_TTL_SECONDS = "600"
+RATE_LIMIT_MAX = "45"
+RATE_LIMIT_WINDOW_SECONDS = "60"
+
+# SESSION_SECRET is required. Set it as a Worker secret before deploying:
+#   cd worker && npx wrangler secret put SESSION_SECRET
+# For local `wrangler dev`, put it in worker/.dev.vars (gitignored).
+#
+# The Worker can also serve the exported web app (`npx expo export --platform
+# web`, output in ../dist) from the same deployment. The Worker handles /auth,
+# /data/*, /modules, /stats, /photo/*, /document and /portal-status first, then
+# falls back to these static assets. Remove this block if you host dist/
+# somewhere else.
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true

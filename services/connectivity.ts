@@ -1,5 +1,7 @@
 import NetInfo from "@react-native-community/netinfo";
 import * as Network from "expo-network";
+import { Platform } from "react-native";
+import { workerUrl } from "../api/webClient";
 
 export const PORTAL_ORIGIN = "https://schoolapp.ensam-umi.ac.ma";
 
@@ -30,6 +32,26 @@ export async function isNetworkAvailable(): Promise<boolean> {
  */
 export async function isPortalReachable(timeoutMs = 6000): Promise<boolean> {
   if (!(await isNetworkAvailable())) return false;
+
+  // Browsers cannot HEAD the portal directly (CORS); ask the Worker instead.
+  if (Platform.OS === "web") {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(workerUrl("/portal-status"), {
+        method: "GET",
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      if (!response.ok) return false;
+      const data = (await response.json()) as { online?: boolean };
+      return data?.online === true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

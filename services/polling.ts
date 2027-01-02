@@ -54,7 +54,7 @@ export interface PollSettings {
 }
 
 const DEFAULT_SETTINGS: PollSettings = {
-  interval: 45,
+  interval: Platform.OS === "web" ? 120 : 45,
   notifyNotes: true,
   notifyAbsences: true,
   notifySanctions: true,
