@@ -480,6 +480,12 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    // NetInfo (and other browser health probes) HEAD the app root; ASSETS only
+    // handles GET, so answer HEAD for non-API paths with 200.
+    if (request.method === "HEAD" && !API_PREFIXES.some((p) => path === p || path.startsWith(p + "/"))) {
+      return new Response(null, { status: 200, headers: corsHeaders(request, env) });
+    }
+
     try {
       const out = await route(request, env, url, path);
       if (out) return out;

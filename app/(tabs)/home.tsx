@@ -393,7 +393,7 @@ export default function HomeScreen() {
         clearTimeout(timer);
       }
     },
-    enabled: !!identity.code && netInfo.isInternetReachable !== false,
+    enabled: !!identity.code && (Platform.OS === "web" ? netInfo.isConnected !== false : netInfo.isInternetReachable !== false),
     staleTime: 24 * 60 * 60 * 1000, // Cache for 24 hours
     gcTime: 24 * 60 * 60 * 1000,
   });
@@ -435,7 +435,7 @@ export default function HomeScreen() {
     return "--";
   };
 
-  const isOffline = netInfo.isInternetReachable === false;
+  const isOffline = Platform.OS === "web" ? netInfo.isConnected === false : netInfo.isInternetReachable === false;
 
   return (
     <View style={styles.container}>

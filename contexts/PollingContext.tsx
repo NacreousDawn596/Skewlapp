@@ -112,11 +112,10 @@ export const [PollingProvider, usePolling] =
     /* ---------------------------------------------------------------------- */
 
     const isNetworkReady = useMemo(() => {
-      if (Platform.OS === "web") {
-        // Browsers don't probe reachability: NetInfo reports isConnected
-        // (navigator.onLine) with isInternetReachable left as null.
-        return netInfo.isConnected === true && netInfo.isInternetReachable !== false;
-      }
+      // NetInfo's browser reachability probe is unreliable (its HEAD / check
+      // can fail even with a working connection); navigator.onLine is the
+      // dependable offline signal on web.
+      if (Platform.OS === "web") return netInfo.isConnected === true;
       return netInfo.isConnected === true && netInfo.isInternetReachable === true;
     }, [netInfo.isConnected, netInfo.isInternetReachable]);
 
@@ -317,10 +316,23 @@ export const [PollingProvider, usePolling] =
 
     useEffect(() => {
       const reachable = netInfo.isInternetReachable;
-      const isOffline =
-        reachable === false ||
-        (Platform.OS === "web" && netInfo.isConnected === false);
-      if (Platform.OS !== "web" && reachable === null) return;
+      if (Platform.OS === "web") {
+        if (netInfo.isConnected === false) {
+          wasOfflineRef.current = true;
+          return;
+        }
+        if (wasOfflineRef.current) {
+          wasOfflineRef.current = false;
+          console.log("[PollingContext] Network back online. Debouncing sync...");
+          const timer = setTimeout(() => {
+            if (isAuthenticated && isNetworkReady) poll(true);
+          }, 3000);
+          return () => clearTimeout(timer);
+        }
+        return;
+      }
+      if (reachable === null) return;
+      const isOffline = reachable === false;
 
       if (isOffline) {
         wasOfflineRef.current = true;
