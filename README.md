@@ -157,6 +157,8 @@ npx wrangler deploy
 # or split hosting: set EXPO_PUBLIC_WORKER_URL before exporting
 ```
 
+Live deployment: **https://skewlapp-web.nacreousdawn596.workers.dev** (serves the app and API from one origin).
+
 See [`worker/README.md`](worker/README.md) for architecture, endpoints, and local development.
 
 ---

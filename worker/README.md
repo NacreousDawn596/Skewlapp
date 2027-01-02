@@ -1,5 +1,7 @@
 # SkewlApp Web — Cloudflare Worker
 
+Live: https://skewlapp-web.nacreousdawn596.workers.dev
+
 The SchoolApp portal sets `HttpOnly` session cookies and blocks browser CORS, so the web build cannot call it directly. This Worker sits between the browser and the portal, using the vendored fetch-only `schoolapp` client in `vendor/schoolapp/src/`.
 
 ## How it works
