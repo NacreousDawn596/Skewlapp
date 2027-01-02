@@ -10,7 +10,7 @@ const { EVAL_STAT_URL } = require('../constants.js');
 class Element extends BaseType {
     /**
      * Generic stat fetcher for element evaluations
-     * @param {string} evalType - Evaluation type (NoteCC, NoteEX, NoteTP, MoyElem)
+     * @param {string} evalType - Evaluation type (NoteCC, NoteEX, NoteTP, NoteRAT, MoyElem)
      * @returns {Promise<Object|null>} Statistics object or null
      */
     async fetchStats(evalType) {
@@ -18,6 +18,7 @@ class Element extends BaseType {
             "NoteCC": this.CC ?? null,
             "NoteEX": this.EX ?? null,
             "NoteTP": this.TP ?? null,
+            "NoteRAT": this.RAT ?? null,
             "MoyElem": this.Moy ?? null
         };
 
@@ -57,6 +58,14 @@ class Element extends BaseType {
      */
     async tpStats() {
         return this._stats.NoteTP || await this.fetchStats("NoteTP");
+    }
+
+    /**
+     * Get RAT (retake) statistics
+     * @returns {Promise<Object|null>} RAT statistics
+     */
+    async ratStats() {
+        return this._stats.NoteRAT || await this.fetchStats("NoteRAT");
     }
 
     /**

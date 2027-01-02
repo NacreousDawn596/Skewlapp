@@ -2,7 +2,7 @@
 
 > Auto-generated exhaustive reference of this codebase. Read this instead of re-reading every file.
 >
-> **Last updated for v5.1.4.**
+> **Last updated for v5.1.5.**
 
 ---
 
@@ -14,7 +14,7 @@
 |---|---|
 | Name | `skewlapp` |
 | Display name | SkewlApp Mobile |
-| Version | `5.1.4` (`versionCode 50104`) |
+| Version | `5.1.5` (`versionCode 50105`) |
 | Platform | iOS + Android + Web (Expo managed workflow) |
 | Language | TypeScript (`strict: true`) |
 | License | MIT — Copyright (c) 2026 Aferiad Kamal |
@@ -333,7 +333,7 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 - 6 categories: `currentElems`, `currentMods`, `allElems`, `allMods`, `semestres`, `annees`.
 - **Trend chart** (`GradeTrendChart`) shown above the menu, built from `buildSemesterTrend(semestres)`.
 - Passing colors use `getPassingThreshold(item.Niveau ?? studentNiveau)`.
-- Grade grid (CC/EX/TP/SO/RAT/MOY); stats modal (`ccStats`/`exStats`/`tpStats`/`moyStats`; `stats()` for modules).
+- Grade grid (CC/EX/TP/SO/RAT/MOY); stats modal (`ccStats`/`exStats`/`tpStats`/`ratStats`/`moyStats`; `stats()` for modules and summaries).
 - Module names resolved via `buildModuleTargets(filiere)` + `schoolAppClient.getModules(...)`; a fast `cachedNamesQuery` shows cached names instantly while the full 10-combo fetch completes in the background.
 
 ### Absences (`app/(tabs)/absences.tsx`)
@@ -363,7 +363,7 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 ## 12. Configuration Files
 
 ### `app.json` (Expo)
-- `version: 5.1.4`, `android.versionCode: 50104`, `newArchEnabled: true`, `userInterfaceStyle: automatic`, `orientation: portrait`, `experiments.typedRoutes: true`.
+- `version: 5.1.5`, `android.versionCode: 50105`, `newArchEnabled: true`, `userInterfaceStyle: automatic`, `orientation: portrait`, `experiments.typedRoutes: true`.
 - iOS: `supportsTablet: false`, `UIBackgroundModes: [fetch]`, FaceID usage, `usesNonExemptEncryption: false`.
 - Android permissions: `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `WAKE_LOCK`.
 - Plugins: `expo-router`, `expo-font`, `expo-web-browser`, `expo-background-fetch`, `expo-task-manager`, `expo-secure-store`, `expo-notifications`.
@@ -415,6 +415,10 @@ Exposes: `theme` (resolved palette), `themeName` (preference: `"system"` or a pa
 ## 15. Changelog Highlights
 
 See `CHANGELOG.md` for full history. Summary:
+
+### 5.1.5
+- **Added:** browser web client + Cloudflare Worker proxy (`worker/`, `api/webClient.ts`), `components/AppAlert.tsx` for web dialogs, RAT (`NoteRAT`) element statistics via `ratStats` and a `patch-package` patch for `schoolapp@2.5.2`.
+- **Fixed:** web logout (no-op `Alert.alert` and sticky session keys), Android Notes scrolling/card taps (nested `FlatList`), missing element/module/semester/year statistics on both web and mobile, and stats queries permanently caching `null`.
 
 ### 5.1.4
 - **Fixed:** offline forced logout (reachability-aware session handling), "Unknown" names via incremental shared resolver, historical Element/Module statistics with ranking, missing Niveau/Section/Groupe resolution, Notes/Absences refetch-loop crash, biometric prompt stacking/silent no-op. Added `services/connectivity.ts`, `services/profileInfo.ts`, `services/nameResolver.ts`, `services/stats.ts` and profile-resolution tests.

@@ -134,6 +134,7 @@ declare module "schoolapp" {
     ccStats(): Promise<Record<string, unknown> | null>;
     exStats(): Promise<Record<string, unknown> | null>;
     tpStats(): Promise<Record<string, unknown> | null>;
+    ratStats(): Promise<Record<string, unknown> | null>;
     moyStats(): Promise<Record<string, unknown> | null>;
   }
 

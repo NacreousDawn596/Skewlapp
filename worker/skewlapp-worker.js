@@ -424,6 +424,7 @@ const ELEM_EVAL_METHODS = {
   NoteCC: "ccStats",
   NoteEX: "exStats",
   NoteTP: "tpStats",
+  NoteRAT: "ratStats",
   MoyElem: "moyStats",
 };
 
@@ -432,6 +433,7 @@ function evalNoteFor(evalKey, item) {
   if (evalKey === "NoteCC") return item.CC ?? null;
   if (evalKey === "NoteEX") return item.EX ?? null;
   if (evalKey === "NoteTP") return item.TP ?? null;
+  if (evalKey === "NoteRAT") return item.RAT ?? null;
   if (evalKey === "MoyElem" || evalKey === "MOYMOD") return item.Moy ?? null;
   return item.Moy ?? null;
 }

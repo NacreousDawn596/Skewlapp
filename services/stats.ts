@@ -4,7 +4,7 @@ import { isNetworkAvailable } from "./connectivity";
 import { buildStatsCacheKey, getCachedStats, setCachedStats } from "./cache";
 
 export type StatsKind = "element" | "module" | "semester" | "year";
-export type StatsEvalType = "cc" | "ex" | "tp" | "moy" | "sem" | "year";
+export type StatsEvalType = "cc" | "ex" | "tp" | "rat" | "moy" | "sem" | "year";
 
 const STAT_LABELS: Record<string, string> = {
   Votre_note: "Votre note",
@@ -49,7 +49,7 @@ function findSummaryMatch<T extends object>(
   );
 }
 
-function hasStatValue(item: any, evalType: "cc" | "ex" | "tp" | "moy"): boolean {
+function hasStatValue(item: any, evalType: "cc" | "ex" | "tp" | "rat" | "moy"): boolean {
   const note =
     evalType === "cc"
       ? item?.CC
@@ -57,7 +57,9 @@ function hasStatValue(item: any, evalType: "cc" | "ex" | "tp" | "moy"): boolean 
         ? item?.EX
         : evalType === "tp"
           ? item?.TP
-          : item?.Moy;
+          : evalType === "rat"
+            ? item?.RAT
+            : item?.Moy;
   return note !== null && note !== undefined && note !== "";
 }
 
@@ -79,8 +81,8 @@ function findCandidates<T extends object>(
 
 async function getElementStats(item: any, evalType: StatsEvalType) {
   const method = (
-    { cc: "ccStats", ex: "exStats", tp: "tpStats", moy: "moyStats" } as const
-  )[evalType as "cc" | "ex" | "tp" | "moy"];
+    { cc: "ccStats", ex: "exStats", tp: "tpStats", rat: "ratStats", moy: "moyStats" } as const
+  )[evalType as "cc" | "ex" | "tp" | "rat" | "moy"];
   if (typeof method !== "string") return null;
 
   // The portal stats endpoint requires the student's own grade for the

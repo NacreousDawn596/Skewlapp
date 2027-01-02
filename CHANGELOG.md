@@ -5,6 +5,18 @@ All notable changes to SkewlApp are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.1.5] - 2027-01-02
+
+### Added
+- Web app support through the Cloudflare Worker proxy (`worker/`), keeping the encrypted session and cache in localStorage and serving the exported SPA from the same deployment.
+- RAT (`NoteRAT`) retake statistics for elements on both mobile and web, including `Element.ratStats()` in the patched `schoolapp` dependency.
+- Semester and year summary cards now open their ranking statistics.
+
+### Fixed
+- Web logout now works: confirmation dialogs render in-app on web (where `Alert.alert` is a no-op), and the stored Worker session plus React Query caches are cleared on sign-out.
+- Notes scrolling and card taps on Android: replaced the nested non-scrolling `FlatList` with directly mapped cards inside the main `ScrollView`.
+- Element and module statistics now appear for graded current-semester items as well as historical ones on both mobile and web; stats queries no longer cache an empty result forever.
+
 ## [5.1.4] - 2027-01-01
 
 ### Fixed

@@ -218,11 +218,12 @@ function attachElementStats(
     ccStats?: () => Promise<Record<string, unknown> | null>;
     exStats?: () => Promise<Record<string, unknown> | null>;
     tpStats?: () => Promise<Record<string, unknown> | null>;
+    ratStats?: () => Promise<Record<string, unknown> | null>;
     moyStats?: () => Promise<Record<string, unknown> | null>;
   };
 
   const fetchStats = async (
-    evalType: "NoteCC" | "NoteEX" | "NoteTP" | "MoyElem"
+    evalType: "NoteCC" | "NoteEX" | "NoteTP" | "NoteRAT" | "MoyElem"
   ): Promise<Record<string, unknown> | null> => {
     const params = new URLSearchParams({
       kind: "element",
@@ -243,6 +244,7 @@ function attachElementStats(
   withStats.ccStats = () => fetchStats("NoteCC");
   withStats.exStats = () => fetchStats("NoteEX");
   withStats.tpStats = () => fetchStats("NoteTP");
+  withStats.ratStats = () => fetchStats("NoteRAT");
   withStats.moyStats = () => fetchStats("MoyElem");
   return item;
 }

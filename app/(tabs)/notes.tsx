@@ -76,7 +76,7 @@ const NoteElementItem = ({ item, name, theme, styles, category, onStatsPress, is
             { label: "EX", val: item.EX, type: "ex" },
             { label: "TP", val: item.TP, type: "tp" },
             { label: "SO", val: item.MoySO, type: null },
-            { label: "RAT", val: item.RAT, type: null },
+            { label: "RAT", val: item.RAT, type: "rat" },
             { label: "MOY", val: item.Moy, bold: true, type: "moy" }
           ].map((g, i) => (
             <TouchableOpacity key={i} style={styles.gradeBox} onPress={() => g.type ? onStatsPress("element", item, g.type) : null}>
@@ -152,7 +152,7 @@ export default function NotesScreen() {
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [statsModalVisible, setStatsModalVisible] = useState(false);
   const [selectedItem, setSelectedItem] = useState<any>(null);
-  const [statsType, setStatsType] = useState<"cc" | "ex" | "tp" | "moy">("moy");
+  const [statsType, setStatsType] = useState<"cc" | "ex" | "tp" | "rat" | "moy">("moy");
   const [itemType, setItemType] = useState<"element" | "module" | "semester" | "year">("element");
   const { lastPollTime, isPolling, poll } = usePolling();
   const [hasPolledCategory, setHasPolledCategory] = useState<Set<Category>>(new Set());
@@ -367,7 +367,7 @@ export default function NotesScreen() {
     refetchOnReconnect: false,
   });
 
-  const handleStatsPress = (type: "element" | "module" | "semester" | "year", item: any, subType?: "cc" | "ex" | "tp" | "moy") => {
+  const handleStatsPress = (type: "element" | "module" | "semester" | "year", item: any, subType?: "cc" | "ex" | "tp" | "rat" | "moy") => {
     setSelectedItem(item);
     setItemType(type);
     setStatsType(subType || "moy");

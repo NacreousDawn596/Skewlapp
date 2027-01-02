@@ -69,8 +69,8 @@ Grab the latest signed build from the [**Releases**](https://github.com/Nacreous
 
 | Artifact | Purpose |
 |----------|---------|
-| `SkewlApp-5.1.4.apk` | Universal APK (all ABIs) — sideload directly |
-| `SkewlApp-5.1.4.aab` | Android App Bundle — for Play Store |
+| `SkewlApp-5.1.5.apk` | Universal APK (all ABIs) — sideload directly |
+| `SkewlApp-5.1.5.aab` | Android App Bundle — for Play Store |
 
 > ℹ️ Sideloading will show Android's standard *"install unknown app"* prompt (normal for any non-Play-Store app). Verify the SHA-256 checksum in the release notes if you hit issues.
 
@@ -197,11 +197,10 @@ See [`PROJECT.md`](PROJECT.md) for a full technical reference.
 
 See [**CHANGELOG.md**](CHANGELOG.md) for the complete release history.
 
-### Latest — v5.1.4
-- Fixed offline forced logout (cached data is served while offline, session is only dropped when the portal is reachable and reauth fails)
-- Fixed "Unknown" element/module names and missing Niveau / Section / Groupe on Home
-- Historical Elements/Modules now show full statistics (note, promo average, ranking)
-- Fixed tab-switch crash (refetch loops) and biometric lock prompt bugs
+### Latest — v5.1.5
+- Web app in the browser through a Cloudflare Worker proxy with encrypted session tokens, localStorage caching and working logout
+- Fixed Notes scrolling and card taps on Android by removing the nested non-scrolling list
+- Element, module, semester and year statistics now appear (current and historical), including RAT (`NoteRAT`) retake statistics
 
 ---
 
