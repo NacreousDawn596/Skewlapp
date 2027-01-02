@@ -7,11 +7,13 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   BackHandler,
+  Platform,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useTheme } from "@/themes/ThemeContext";
 import { Stack } from "expo-router";
 import { schoolAppClient } from "@/api/client";
+import { workerUrl } from "@/api/webClient";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   ChevronRight,
@@ -103,6 +105,17 @@ export default function UtilsScreen() {
       async () => {
         const start = Date.now();
         try {
+          if (Platform.OS === "web") {
+            // Browsers cannot HEAD the portal directly (CORS); use the Worker.
+            const res = await fetch(workerUrl("/portal-status"), { method: "GET" });
+            if (!res.ok) throw new Error("status failed");
+            const data = (await res.json()) as { online?: boolean; latency?: number };
+            return {
+              online: data?.online === true,
+              latency: typeof data?.latency === "number" ? data.latency : Date.now() - start,
+              time: new Date().toLocaleTimeString(),
+            };
+          }
           const res = await fetch("https://schoolapp.ensam-umi.ac.ma/", {
             method: 'HEAD',
             cache: 'no-store',
@@ -119,7 +132,7 @@ export default function UtilsScreen() {
       handleUnauthorized
     ),
     enabled: activeUtil === "status",
-    refetchInterval: 15000,
+    refetchInterval: Platform.OS === "web" ? 60000 : 15000,
     refetchOnReconnect: true,
   });
 

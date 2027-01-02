@@ -7,6 +7,7 @@ import {
   Dimensions,
   Modal,
   ActivityIndicator,
+  Platform,
 } from "react-native";
 import { useTheme, useFontScale } from "@/themes/ThemeContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -15,6 +16,7 @@ import QRCode from "react-native-qrcode-svg";
 import { Image } from "expo-image";
 import { useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
+import { fetchPortalPhotoDataUrl } from "@/api/webClient";
 
 const { width } = Dimensions.get("window");
 
@@ -33,9 +35,10 @@ export default function StudentCardModal({ visible, onClose }: StudentCardModalP
   const avatarQuery = useQuery({
     queryKey: ["avatar_modal", profile?.administrative_info?.Code],
     queryFn: async () => {
-      if (!profile?.administrative_info?.Code || !profile?.session_id) return null;
-      
-      const code = profile.administrative_info.Code;
+      const code = profile?.administrative_info?.Code;
+      if (!code) return null;
+      if (Platform.OS === "web") return await fetchPortalPhotoDataUrl(code);
+      if (!profile?.session_id) return null;
       const url = `https://schoolapp.ensam-umi.ac.ma/getphoto/${code}`;
       const response = await fetch(url, {
         headers: {

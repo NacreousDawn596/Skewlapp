@@ -2,7 +2,7 @@ import * as BackgroundFetch from "expo-background-fetch";
 import * as TaskManager from "expo-task-manager";
 import createContextHook from "@nkzw/create-context-hook";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, AppStateStatus } from "react-native";
+import { AppState, AppStateStatus, Platform } from "react-native";
 import { useNetInfo } from "@react-native-community/netinfo";
 import * as Network from "expo-network";
 
@@ -111,10 +111,13 @@ export const [PollingProvider, usePolling] =
     /*                         NETWORK SOURCE OF TRUTH                         */
     /* ---------------------------------------------------------------------- */
 
-    const isNetworkReady = useMemo(
-      () => netInfo.isConnected === true && netInfo.isInternetReachable === true,
-      [netInfo.isConnected, netInfo.isInternetReachable]
-    );
+    const isNetworkReady = useMemo(() => {
+      // NetInfo's browser reachability probe is unreliable (its HEAD / check
+      // can fail even with a working connection); navigator.onLine is the
+      // dependable offline signal on web.
+      if (Platform.OS === "web") return netInfo.isConnected === true;
+      return netInfo.isConnected === true && netInfo.isInternetReachable === true;
+    }, [netInfo.isConnected, netInfo.isInternetReachable]);
 
     /* ---------------------------------------------------------------------- */
     /*                                POLLING                                  */
@@ -174,6 +177,7 @@ export const [PollingProvider, usePolling] =
     /* ---------------------------------------------------------------------- */
 
     const registerBackgroundTask = useCallback(async () => {
+      if (Platform.OS === "web") return;
       const settings = await getPollingSettings();
       // On Android with unrestricted battery, we can try to push it
       // but BackgroundFetch itself is still limited by the OS to ~15m.
@@ -195,6 +199,7 @@ export const [PollingProvider, usePolling] =
     }, []);
 
     const unregisterBackgroundTask = useCallback(async () => {
+      if (Platform.OS === "web") return;
       try {
         await BackgroundFetch.unregisterTaskAsync(BACKGROUND_POLL_TASK);
       } catch (e) {}
@@ -310,18 +315,35 @@ export const [PollingProvider, usePolling] =
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
-      if (netInfo.isInternetReachable === null) return;
+      const reachable = netInfo.isInternetReachable;
+      if (Platform.OS === "web") {
+        if (netInfo.isConnected === false) {
+          wasOfflineRef.current = true;
+          return;
+        }
+        if (wasOfflineRef.current) {
+          wasOfflineRef.current = false;
+          console.log("[PollingContext] Network back online. Debouncing sync...");
+          const timer = setTimeout(() => {
+            if (isAuthenticated && isNetworkReady) poll(true);
+          }, 3000);
+          return () => clearTimeout(timer);
+        }
+        return;
+      }
+      if (reachable === null) return;
+      const isOffline = reachable === false;
 
-      if (netInfo.isInternetReachable === false) {
+      if (isOffline) {
         wasOfflineRef.current = true;
         return;
       }
 
-      if (wasOfflineRef.current && netInfo.isInternetReachable === true) {
+      if (wasOfflineRef.current) {
         wasOfflineRef.current = false;
-        
+
         console.log("[PollingContext] Network back online. Debouncing sync...");
-        
+
         const timer = setTimeout(() => {
            if (isAuthenticated && isNetworkReady) {
             poll(true);
@@ -330,7 +352,7 @@ export const [PollingProvider, usePolling] =
 
         return () => clearTimeout(timer);
       }
-    }, [netInfo.isInternetReachable, poll, isAuthenticated, isNetworkReady]);
+    }, [netInfo.isInternetReachable, netInfo.isConnected, poll, isAuthenticated, isNetworkReady]);
 
     /* ---------------------------------------------------------------------- */
 

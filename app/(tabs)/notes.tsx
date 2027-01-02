@@ -10,7 +10,6 @@ import {
   RefreshControl,
   Modal,
   BackHandler,
-  FlatList,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useTheme } from "@/themes/ThemeContext";
@@ -77,7 +76,7 @@ const NoteElementItem = ({ item, name, theme, styles, category, onStatsPress, is
             { label: "EX", val: item.EX, type: "ex" },
             { label: "TP", val: item.TP, type: "tp" },
             { label: "SO", val: item.MoySO, type: null },
-            { label: "RAT", val: item.RAT, type: null },
+            { label: "RAT", val: item.RAT, type: "rat" },
             { label: "MOY", val: item.Moy, bold: true, type: "moy" }
           ].map((g, i) => (
             <TouchableOpacity key={i} style={styles.gradeBox} onPress={() => g.type ? onStatsPress("element", item, g.type) : null}>
@@ -114,11 +113,14 @@ const NoteModuleItem = ({ item, name, theme, styles, onStatsPress, isGradePrivac
   );
 };
 
-const NoteSummaryItem = ({ item, theme, styles, isGradePrivacyEnabled, studentNiveau }: any) => {
+const NoteSummaryItem = ({ item, theme, styles, onStatsPress, isGradePrivacyEnabled, studentNiveau }: any) => {
   const threshold = getPassingThreshold(item.Niveau ?? studentNiveau);
   const isPassing = (typeof item.noteVal === 'number' && item.noteVal >= threshold) || item.gradeStr === "V";
   return (
-    <View style={[styles.dataCard, { borderLeftWidth: 4, borderLeftColor: isPassing ? "#6BCB77" : theme.accent }]}>
+    <TouchableOpacity
+      style={[styles.dataCard, { borderLeftWidth: 4, borderLeftColor: isPassing ? "#6BCB77" : theme.accent }]}
+      onPress={() => onStatsPress(item.Semestre ? "semester" : "year", item)}
+    >
       <View style={{ flex: 1 }}>
         <Text style={styles.dataTitle}>{item.Semestre || item.Niveau}</Text>
         <Text style={styles.dataMeta}>{item.AU} • {item.Statut || "Résultat de la Session"}</Text>
@@ -131,7 +133,7 @@ const NoteSummaryItem = ({ item, theme, styles, isGradePrivacyEnabled, studentNi
         </Text>
         {item.PJ && <Text style={styles.dataMeta}>PJ: {item.PJ}</Text>}
       </View>
-    </View>
+    </TouchableOpacity>
   );
 };
 
@@ -150,7 +152,7 @@ export default function NotesScreen() {
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [statsModalVisible, setStatsModalVisible] = useState(false);
   const [selectedItem, setSelectedItem] = useState<any>(null);
-  const [statsType, setStatsType] = useState<"cc" | "ex" | "tp" | "moy">("moy");
+  const [statsType, setStatsType] = useState<"cc" | "ex" | "tp" | "rat" | "moy">("moy");
   const [itemType, setItemType] = useState<"element" | "module" | "semester" | "year">("element");
   const { lastPollTime, isPolling, poll } = usePolling();
   const [hasPolledCategory, setHasPolledCategory] = useState<Set<Category>>(new Set());
@@ -358,20 +360,26 @@ export default function NotesScreen() {
         statsType
       ),
     enabled: statsModalVisible && !!selectedItem,
-    staleTime: Infinity,
+    staleTime: 5 * 60 * 1000,
     gcTime: 5 * 60 * 1000,
-    refetchOnMount: false,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
 
-  const handleStatsPress = (type: "element" | "module" | "semester" | "year", item: any, subType?: "cc" | "ex" | "tp" | "moy") => {
+  const handleStatsPress = (type: "element" | "module" | "semester" | "year", item: any, subType?: "cc" | "ex" | "tp" | "rat" | "moy") => {
     setSelectedItem(item);
     setItemType(type);
     setStatsType(subType || "moy");
     setStatsModalVisible(true);
     hapticSelection();
   };
+
+  const statsModalTitle = selectedItem
+    ? selectedItem.Semestre || selectedItem.Niveau
+      ? `${selectedItem.Semestre || selectedItem.Niveau}${selectedItem.AU ? ` • ${selectedItem.AU}` : ""}`
+      : `${getDisplayName(selectedItem, moduleMappings?.[selectedItem?.code])} (${selectedItem?.code})`
+    : "";
 
   return (
     <View style={styles.container}>
@@ -433,33 +441,31 @@ export default function NotesScreen() {
             </View>
           </View>
         ) : (
-          <FlatList
-            data={(dataQuery.data as any[]) || []}
-            keyExtractor={(item, index) => `${selectedCategory}_${index}`}
-            renderItem={({ item, index }) => {
-              const mappings = (moduleMappings && typeof moduleMappings === 'object') ? moduleMappings : {};
-              const codeKey = item.CodeElem || item.CodeMod || item.Semestre || item.Niveau || "Unknown";
-              const noteVal = getVal(item);
-              const gradeStr = item.note || item.Moy || item.Moy_Annee || item.Moy_SEM || "--";
-              const displayName = getDisplayName(item, mappings[codeKey]);
-              
-              const props = { 
-                item: { ...item, noteVal, gradeStr, code: codeKey }, 
-                name: displayName, 
-                theme, 
-                styles, 
-                category: selectedCategory, 
-                onStatsPress: handleStatsPress,
-                isGradePrivacyEnabled,
-                studentNiveau
-              };
-              
-              if (selectedCategory === "currentElems" || selectedCategory === "allElems") return <NoteElementItem {...props} />;
-              if (selectedCategory === "currentMods" || selectedCategory === "allMods") return <NoteModuleItem {...props} />;
-              return <NoteSummaryItem {...props} />;
-            }}
-            scrollEnabled={false}
-          />
+          // A nested FlatList inside this ScrollView swallows touches on
+          // Android, breaking both scrolling over cards and taps on them.
+          ((dataQuery.data as any[]) || []).map((item, index) => {
+            const mappings = (moduleMappings && typeof moduleMappings === 'object') ? moduleMappings : {};
+            const codeKey = item.CodeElem || item.CodeMod || item.Semestre || item.Niveau || "Unknown";
+            const noteVal = getVal(item);
+            const gradeStr = item.note || item.Moy || item.Moy_Annee || item.Moy_SEM || "--";
+            const displayName = getDisplayName(item, mappings[codeKey]);
+
+            const props = {
+              item: { ...item, noteVal, gradeStr, code: codeKey },
+              name: displayName,
+              theme,
+              styles,
+              category: selectedCategory,
+              onStatsPress: handleStatsPress,
+              isGradePrivacyEnabled,
+              studentNiveau,
+            };
+
+            const key = `${selectedCategory}_${index}`;
+            if (selectedCategory === "currentElems" || selectedCategory === "allElems") return <NoteElementItem key={key} {...props} />;
+            if (selectedCategory === "currentMods" || selectedCategory === "allMods") return <NoteModuleItem key={key} {...props} />;
+            return <NoteSummaryItem key={key} {...props} />;
+          })
         )}
       </ScrollView>
 
@@ -468,7 +474,7 @@ export default function NotesScreen() {
           <View style={styles.statsModal}>
             <ScrollView>
               <View style={styles.statsHeader}>
-                <Text style={styles.statsTitle}>{getDisplayName(selectedItem, moduleMappings?.[selectedItem?.code])} ({selectedItem?.code})</Text>
+                <Text style={styles.statsTitle}>{statsModalTitle}</Text>
                 <TouchableOpacity onPress={() => setStatsModalVisible(false)}>
                   <X size={24} color={theme.text} />
                 </TouchableOpacity>

@@ -1,4 +1,6 @@
+import { Platform } from "react-native";
 import { schoolAppClient } from "../api/client";
+import { queryClient } from "./queryClient";
 import { isNetworkAvailable } from "./connectivity";
 import {
   addFetchedNameTargets,
@@ -15,6 +17,7 @@ import {
 
 const MAX_NEW_TARGETS_PER_RUN = 30;
 const MAX_CONSECUTIVE_FAILURES = 3;
+const TARGET_CONCURRENCY = Platform.OS === "web" ? 5 : 2;
 
 let activeResolve: Promise<Record<string, string>> | null = null;
 
@@ -122,25 +125,50 @@ export function resolveElementNames(
 
         const completed: string[] = [];
         let consecutiveFailures = 0;
+        let cursor = 0;
+        let stopped = false;
 
-        for (const target of pending) {
-          const [niveau, filiere, semestre] = target.split("|");
-          try {
-            const modulesObj = await schoolAppClient.getModules(
-              niveau,
-              filiere,
-              semestre
-            );
-            collectModuleNames(modulesObj, mapping);
-            completed.push(target);
-            consecutiveFailures = 0;
-          } catch {
-            consecutiveFailures += 1;
-            // The portal being unreachable is not per-target — stop early
-            // instead of stalling on 30 sequential timeouts.
-            if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) break;
+        const publish = async () => {
+          const snapshot = { ...mapping };
+          await setCachedElementNames(snapshot);
+          queryClient.setQueryData(["cached_element_names"], snapshot);
+          if (userFiliere) {
+            queryClient.setQueryData(["global_name_mappings", userFiliere], snapshot);
+            queryClient.setQueryData(["absence_name_mappings", userFiliere], snapshot);
           }
-        }
+        };
+
+        const worker = async () => {
+          while (!stopped) {
+            const i = cursor++;
+            if (i >= pending.length) return;
+            const target = pending[i];
+            const [niveau, filiere, semestre] = target.split("|");
+            try {
+              const modulesObj = await schoolAppClient.getModules(
+                niveau,
+                filiere,
+                semestre
+              );
+              collectModuleNames(modulesObj, mapping);
+              completed.push(target);
+              consecutiveFailures = 0;
+              await publish();
+            } catch {
+              consecutiveFailures += 1;
+              // The portal being unreachable is not per-target — stop early
+              // instead of stalling on 30 sequential timeouts.
+              if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) stopped = true;
+            }
+          }
+        };
+
+        await Promise.all(
+          Array.from(
+            { length: Math.min(TARGET_CONCURRENCY, pending.length) },
+            () => worker()
+          )
+        );
 
         if (completed.length > 0) {
           await addFetchedNameTargets(completed);

@@ -69,8 +69,8 @@ Grab the latest signed build from the [**Releases**](https://github.com/Nacreous
 
 | Artifact | Purpose |
 |----------|---------|
-| `SkewlApp-5.1.4.apk` | Universal APK (all ABIs) — sideload directly |
-| `SkewlApp-5.1.4.aab` | Android App Bundle — for Play Store |
+| `SkewlApp-5.1.5.apk` | Universal APK (all ABIs) — sideload directly |
+| `SkewlApp-5.1.5.aab` | Android App Bundle — for Play Store |
 
 > ℹ️ Sideloading will show Android's standard *"install unknown app"* prompt (normal for any non-Play-Store app). Verify the SHA-256 checksum in the release notes if you hit issues.
 
@@ -142,6 +142,27 @@ npx eas build -p android --profile production   # AAB for Play Store
 
 ---
 
+## 🌐 Web Build
+
+The web app talks to the SchoolApp portal through the Cloudflare Worker in [`worker/`](worker/README.md) — browsers can't call the portal directly (CORS + HttpOnly cookies), so the Worker proxies portal requests with cached, rate-limited sessions and serves the `expo export --platform web` output. Session/data caching on web uses `localStorage`.
+
+```bash
+# one-time: Worker secret
+cd worker && npx wrangler secret put SESSION_SECRET
+
+# export web app, then deploy Worker + static assets
+npx expo export --platform web
+npx wrangler deploy
+
+# or split hosting: set EXPO_PUBLIC_WORKER_URL before exporting
+```
+
+Live deployment: **https://skewlapp-web.nacreousdawn596.workers.dev** (serves the app and API from one origin).
+
+See [`worker/README.md`](worker/README.md) for architecture, endpoints, and local development.
+
+---
+
 ## 🧪 Tests
 
 Pure math and detection logic are unit-tested with **Vitest** (`npm test`):
@@ -163,6 +184,8 @@ Pure math and detection logic are unit-tested with **Vitest** (`npm test`):
 ├── services/     # polling, cache, grades math, haptics, notifications, change detection
 ├── themes/       # palette system + ThemeContext
 ├── types/        # domain types + schoolapp package declaration
+├── api/          # native schoolapp client + web client (Worker/localStorage)
+├── worker/       # Cloudflare Worker: browser ↔ portal proxy, cache, rate limiting
 └── tests/        # Vitest unit tests
 ```
 
@@ -174,11 +197,10 @@ See [`PROJECT.md`](PROJECT.md) for a full technical reference.
 
 See [**CHANGELOG.md**](CHANGELOG.md) for the complete release history.
 
-### Latest — v5.1.4
-- Fixed offline forced logout (cached data is served while offline, session is only dropped when the portal is reachable and reauth fails)
-- Fixed "Unknown" element/module names and missing Niveau / Section / Groupe on Home
-- Historical Elements/Modules now show full statistics (note, promo average, ranking)
-- Fixed tab-switch crash (refetch loops) and biometric lock prompt bugs
+### Latest — v5.1.5
+- Web app in the browser through a Cloudflare Worker proxy with encrypted session tokens, localStorage caching and working logout
+- Fixed Notes scrolling and card taps on Android by removing the nested non-scrolling list
+- Element, module, semester and year statistics now appear (current and historical), including RAT (`NoteRAT`) retake statistics
 
 ---
 
