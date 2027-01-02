@@ -4,7 +4,8 @@ import * as Notifications from "expo-notifications";
 import React, { useEffect, useRef } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/services/queryClient";
 
 import { ThemeProvider, useTheme } from "@/themes/ThemeContext";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
@@ -23,8 +24,6 @@ import { View, Text, TouchableOpacity, StyleSheet, AppState } from "react-native
 import { Lock } from "lucide-react-native";
 
 SplashScreen.preventAutoHideAsync();
-
-const queryClient = new QueryClient();
 
 function RootLayoutNav() {
   const { theme } = useTheme();
