@@ -111,10 +111,14 @@ export const [PollingProvider, usePolling] =
     /*                         NETWORK SOURCE OF TRUTH                         */
     /* ---------------------------------------------------------------------- */
 
-    const isNetworkReady = useMemo(
-      () => netInfo.isConnected === true && netInfo.isInternetReachable === true,
-      [netInfo.isConnected, netInfo.isInternetReachable]
-    );
+    const isNetworkReady = useMemo(() => {
+      if (Platform.OS === "web") {
+        // Browsers don't probe reachability: NetInfo reports isConnected
+        // (navigator.onLine) with isInternetReachable left as null.
+        return netInfo.isConnected === true && netInfo.isInternetReachable !== false;
+      }
+      return netInfo.isConnected === true && netInfo.isInternetReachable === true;
+    }, [netInfo.isConnected, netInfo.isInternetReachable]);
 
     /* ---------------------------------------------------------------------- */
     /*                                POLLING                                  */
@@ -312,18 +316,22 @@ export const [PollingProvider, usePolling] =
     /* ---------------------------------------------------------------------- */
 
     useEffect(() => {
-      if (netInfo.isInternetReachable === null) return;
+      const reachable = netInfo.isInternetReachable;
+      const isOffline =
+        reachable === false ||
+        (Platform.OS === "web" && netInfo.isConnected === false);
+      if (Platform.OS !== "web" && reachable === null) return;
 
-      if (netInfo.isInternetReachable === false) {
+      if (isOffline) {
         wasOfflineRef.current = true;
         return;
       }
 
-      if (wasOfflineRef.current && netInfo.isInternetReachable === true) {
+      if (wasOfflineRef.current) {
         wasOfflineRef.current = false;
-        
+
         console.log("[PollingContext] Network back online. Debouncing sync...");
-        
+
         const timer = setTimeout(() => {
            if (isAuthenticated && isNetworkReady) {
             poll(true);
@@ -332,7 +340,7 @@ export const [PollingProvider, usePolling] =
 
         return () => clearTimeout(timer);
       }
-    }, [netInfo.isInternetReachable, poll, isAuthenticated, isNetworkReady]);
+    }, [netInfo.isInternetReachable, netInfo.isConnected, poll, isAuthenticated, isNetworkReady]);
 
     /* ---------------------------------------------------------------------- */
 
