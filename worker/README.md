@@ -8,7 +8,7 @@ The SchoolApp portal sets `HttpOnly` session cookies and blocks browser CORS, so
 
 1. `POST /auth` logs into the portal once and returns an AES-GCM–encrypted session `token` (`X-Session-Token` header and JSON body). The browser keeps it in `localStorage` along with cached profile/data.
 2. Every subsequent request decrypts the token, rebuilds the portal cookie jar, and calls the portal with that session — no server-side session state, so any Worker isolate can serve any request.
-3. Responses are cached per session in the isolate + Cloudflare Cache API, with in-flight deduplication and a minimum upstream interval, plus per-session and per-login token-bucket rate limits. This keeps polling from spamming the portal.
+3. Responses are cached per session in the isolate + Cloudflare Cache API, with in-flight deduplication and a minimum upstream interval, plus per-session and per-login token-bucket rate limits. This keeps polling from spamming the portal. Cache keys include both the portal `JSESSIONID` and a random per-token `kid`, so no two sessions (or two logins of the same account) ever share a cache entry; API JSON responses are sent with `Cache-Control: private, no-store`.
 
 On web, `api/client.ts` selects `api/webClient.ts` instead of the native `schoolapp` client; it mirrors the same interface (including `stats()` methods on returned items) so the rest of the app is unchanged.
 

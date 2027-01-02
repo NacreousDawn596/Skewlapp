@@ -55,6 +55,11 @@ function b64urlDecode(str) {
   return bytes;
 }
 
+function randomHex(byteCount = 16) {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteCount));
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function sha256Hex(input) {
   const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(String(input)));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -88,6 +93,7 @@ function jsonResponse(request, env, body, status, extraHeaders = {}) {
     status,
     headers: {
       "Content-Type": "application/json",
+      "Cache-Control": "private, no-store",
       ...corsHeaders(request, env),
       ...extraHeaders,
     },
@@ -138,8 +144,16 @@ async function openSession(token, env) {
     const ct = bytes.slice(12);
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
     const payload = JSON.parse(textDecoder.decode(plain));
-    if (!payload || !payload.cookies || !payload.exp) return null;
+    if (!payload || !Array.isArray(payload.cookies) || !payload.exp) return null;
     if (payload.exp <= Date.now()) return null;
+    if (!payload.kid) {
+      if (!payload.sid && !payload.cookies.length && !payload.csrf) return null;
+      payload.kid = `legacy:${await shortHash(JSON.stringify({
+        sid: payload.sid,
+        cookies: payload.cookies,
+        csrf: payload.csrf,
+      }))}`;
+    }
     return payload;
   } catch {
     return null;
@@ -378,6 +392,9 @@ async function mintToken(client, env, existingPayload) {
     v: 1,
     exp: Date.now() + ttlSeconds * 1000,
     sid,
+    // Per-session cache/rate-limit identity. Never shared between tokens,
+    // even if the portal ever reuses a JSESSIONID or omits one.
+    kid: existingPayload?.kid || randomHex(16),
     cookies: serializeJar(client.httpClient.cookieJar),
     csrf: client.auth.csrfToken || existingPayload?.csrf || null,
   };
@@ -633,7 +650,7 @@ async function handleAuth(request, env) {
   const profile = sanitize(await client.getProfile());
   const { token, payload } = await mintToken(client, env);
   if (profile) {
-    await cacheSet(sessionCacheKey(payload.sid, "profile"), profile, DATA_ENDPOINTS.profile.ttl);
+    await cacheSet(sessionCacheKey(payload, "profile"), profile, DATA_ENDPOINTS.profile.ttl);
   }
 
   return jsonResponse(request, env, { token, session_id: payload.sid, profile }, 200);
@@ -648,7 +665,7 @@ async function handleSession(request, env) {
   if (!valid) return unauthenticatedResponse(request, env);
 
   const profile = sanitize(
-    await withCache(sessionCacheKey(payload.sid, "profile"), DATA_ENDPOINTS.profile.ttl, async () => {
+    await withCache(sessionCacheKey(payload, "profile"), DATA_ENDPOINTS.profile.ttl, async () => {
       return sanitize(await client.getProfile());
     })
   );
@@ -664,8 +681,8 @@ async function handleSession(request, env) {
   );
 }
 
-function sessionCacheKey(sid, suffix) {
-  return `session:${sid || "unknown"}:${suffix}`;
+function sessionCacheKey(payload, suffix) {
+  return `session:${payload.sid || "nosid"}:${payload.kid}:${suffix}`;
 }
 
 async function shortHash(input) {
@@ -676,7 +693,7 @@ async function requireSessionRateLimited(request, env) {
   const payload = await sessionFromRequest(request, env);
   if (!payload) return { payload: null, response: unauthenticatedResponse(request, env) };
   const limit = takeToken(
-    `session:${await shortHash(payload.sid || "unknown")}`,
+    `session:${payload.kid}`,
     numberVar(env, "RATE_LIMIT_MAX", 45),
     numberVar(env, "RATE_LIMIT_WINDOW_SECONDS", 60)
   );
@@ -704,7 +721,7 @@ async function handleData(request, env, name, url) {
 
   const ttl = numberVar(env, "CACHE_TTL_SECONDS", spec.ttl);
   const force = url.searchParams.get("force") === "1";
-  const cacheKey = sessionCacheKey(payload.sid, `data:${name}`);
+  const cacheKey = sessionCacheKey(payload, `data:${name}`);
   let data = force ? undefined : await cacheGet(cacheKey, ttl);
 
   if (data === undefined) {
@@ -740,7 +757,7 @@ async function handleModules(request, env) {
   if (response) return response;
 
   const ttl = numberVar(env, "CACHE_TTL_SECONDS", 3600);
-  const cacheKey = sessionCacheKey(payload.sid, `modules:${niveau}:${filiere}:${semestre}:${body?.refreshCsrf ? 1 : 0}`);
+  const cacheKey = sessionCacheKey(payload, `modules:${niveau}:${filiere}:${semestre}:${body?.refreshCsrf ? 1 : 0}`);
   const data = await withCache(cacheKey, ttl, async () => {
     const client = buildClient(env, payload);
     return sanitize(await client.getModules(niveau, filiere, semestre, !!body?.refreshCsrf));
@@ -772,7 +789,7 @@ async function handleStats(request, env, url) {
   const evalKey = url.searchParams.get("eval") || "";
   const scope = url.searchParams.get("scope") || "";
   const cacheKey = sessionCacheKey(
-    payload.sid,
+    payload,
     `stats:${kind}:${evalKey}:${scope}:${JSON.stringify(item)}`
   );
 
@@ -820,7 +837,7 @@ async function handlePhoto(request, env, code) {
   if (response) return response;
 
   const safeCode = encodeURIComponent(String(code));
-  const cacheKey = sessionCacheKey(payload.sid, `photo:${safeCode}`);
+  const cacheKey = sessionCacheKey(payload, `photo:${safeCode}`);
   try {
     const cache = await caches.open(CACHE_NAME);
     const cacheReq = new Request(`https://skewl-photo.internal/${cacheKey}`);
