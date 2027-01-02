@@ -31,24 +31,6 @@ function statKey(kind: StatsKind, item: any, evalType: StatsEvalType): string {
   return buildStatsCacheKey(kind, String(code), au ? String(au) : null, evalType);
 }
 
-function findByCodeAndAu<T extends object>(
-  list: T[],
-  codeField: string,
-  code: unknown,
-  au: unknown
-): T | null {
-  if (!Array.isArray(list) || code === undefined || code === null) return null;
-  const targetCode = String(code);
-  const targetAu = au === undefined || au === null ? null : String(au);
-  const byCode = list.filter((item) => String((item as any)[codeField]) === targetCode);
-  if (byCode.length === 0) return null;
-  return (
-    (targetAu
-      ? byCode.find((item) => String((item as any).AU) === targetAu)
-      : undefined) ?? byCode[0]
-  );
-}
-
 function findSummaryMatch<T extends object>(
   list: T[],
   item: any,
@@ -67,26 +49,78 @@ function findSummaryMatch<T extends object>(
   );
 }
 
+function hasStatValue(item: any, evalType: "cc" | "ex" | "tp" | "moy"): boolean {
+  const note =
+    evalType === "cc"
+      ? item?.CC
+      : evalType === "ex"
+        ? item?.EX
+        : evalType === "tp"
+          ? item?.TP
+          : item?.Moy;
+  return note !== null && note !== undefined && note !== "";
+}
+
+function findCandidates<T extends object>(
+  list: T[],
+  codeField: string,
+  code: unknown,
+  au: unknown
+): T[] {
+  if (!Array.isArray(list) || code === undefined || code === null) return [];
+  const targetCode = String(code);
+  const targetAu = au === undefined || au === null ? null : String(au);
+  return list.filter(
+    (item) =>
+      String((item as any)[codeField]) === targetCode &&
+      (!targetAu || String((item as any).AU) === targetAu)
+  );
+}
+
 async function getElementStats(item: any, evalType: StatsEvalType) {
-  // Use the complete history list (not getCurrentElemNote) so past elements
-  // carry their own AU/CC/EX/TP/Moy values required by the stats endpoint.
-  const elems = (await schoolAppClient.getElemNote()) as Element[];
-  const elem = findByCodeAndAu(elems, "CodeElem", item.CodeElem, item.AU);
-  if (!elem) return null;
   const method = (
     { cc: "ccStats", ex: "exStats", tp: "tpStats", moy: "moyStats" } as const
   )[evalType as "cc" | "ex" | "tp" | "moy"];
-  return typeof method === "string" && typeof (elem as any)[method] === "function"
-    ? await (elem as any)[method]()
-    : null;
+  if (typeof method !== "string") return null;
+
+  // The portal stats endpoint requires the student's own grade for the
+  // requested evaluation, so only items carrying that grade can return stats.
+  // Current-semester elements are absent from getElemNote().
+  const historical = (await schoolAppClient.getElemNote()) as Element[];
+  let candidates = findCandidates(historical, "CodeElem", item.CodeElem, item.AU);
+  if (!candidates.some((elem) => hasStatValue(elem, evalType as any))) {
+    const current = (await schoolAppClient.getCurrentElemNote()) as Element[];
+    candidates = candidates.concat(
+      findCandidates(current, "CodeElem", item.CodeElem, item.AU)
+    );
+  }
+
+  for (const elem of candidates) {
+    if (!hasStatValue(elem, evalType as any)) continue;
+    if (typeof (elem as any)[method] !== "function") continue;
+    const stats = await (elem as any)[method]();
+    if (stats && Object.keys(stats).length > 0) return stats;
+  }
+  return null;
 }
 
 async function getModuleStats(item: any) {
-  const mods = (await schoolAppClient.getModNote()) as Module[];
-  const mod = findByCodeAndAu(mods, "CodeMod", item.CodeMod, item.AU);
-  return mod && typeof (mod as any).stats === "function"
-    ? await (mod as any).stats()
-    : null;
+  const historical = (await schoolAppClient.getModNote()) as Module[];
+  let candidates = findCandidates(historical, "CodeMod", item.CodeMod, item.AU);
+  if (!candidates.some((mod) => hasStatValue(mod, "moy"))) {
+    const current = (await schoolAppClient.getCurrentModNote()) as Module[];
+    candidates = candidates.concat(
+      findCandidates(current, "CodeMod", item.CodeMod, item.AU)
+    );
+  }
+
+  for (const mod of candidates) {
+    if (!hasStatValue(mod, "moy")) continue;
+    if (typeof (mod as any).stats !== "function") continue;
+    const stats = await (mod as any).stats();
+    if (stats && Object.keys(stats).length > 0) return stats;
+  }
+  return null;
 }
 
 async function getSemesterStats(item: any) {

@@ -414,10 +414,10 @@ const DATA_ENDPOINTS = {
 };
 
 const STAT_LIST_METHODS = {
-  element: "getElemNote",
-  module: "getModNote",
-  semester: "getSemestre",
-  year: "getAnnee",
+  element: ["getElemNote", "getCurrentElemNote"],
+  module: ["getModNote", "getCurrentModNote"],
+  semester: ["getSemestre"],
+  year: ["getAnnee"],
 };
 
 const ELEM_EVAL_METHODS = {
@@ -426,6 +426,15 @@ const ELEM_EVAL_METHODS = {
   NoteTP: "tpStats",
   MoyElem: "moyStats",
 };
+
+function evalNoteFor(evalKey, item) {
+  if (!item) return null;
+  if (evalKey === "NoteCC") return item.CC ?? null;
+  if (evalKey === "NoteEX") return item.EX ?? null;
+  if (evalKey === "NoteTP") return item.TP ?? null;
+  if (evalKey === "MoyElem" || evalKey === "MOYMOD") return item.Moy ?? null;
+  return item.Moy ?? null;
+}
 
 function listMatchesItem(list, fields, item) {
   if (!Array.isArray(list) || !item) return null;
@@ -745,8 +754,8 @@ async function handleStats(request, env, url) {
   if (response) return response;
 
   const kind = url.searchParams.get("kind") || "";
-  const method = STAT_LIST_METHODS[kind];
-  if (!method) return jsonResponse(request, env, { error: "Unknown stats kind" }, 400);
+  const kinds = STAT_LIST_METHODS[kind];
+  if (!kinds) return jsonResponse(request, env, { error: "Unknown stats kind" }, 400);
 
   const item = {
     CodeElem: url.searchParams.get("codeelem") || undefined,
@@ -759,35 +768,46 @@ async function handleStats(request, env, url) {
 
   const ttl = numberVar(env, "CACHE_TTL_SECONDS", DEFAULT_TTL_SECONDS);
   const evalKey = url.searchParams.get("eval") || "";
+  const scope = url.searchParams.get("scope") || "";
   const cacheKey = sessionCacheKey(
     payload.sid,
-    `stats:${kind}:${evalKey}:${JSON.stringify(item)}`
+    `stats:${kind}:${evalKey}:${scope}:${JSON.stringify(item)}`
   );
 
   const stats = await withCache(cacheKey, ttl, async () => {
     const client = buildClient(env, payload);
-    const list = await client[method]();
-    if (!Array.isArray(list)) return null;
+    // The portal stats endpoint needs the student's grade and only appears in
+    // the list that contains the item's AU (historical or current semester).
+    const methods = STAT_LIST_METHODS[kind];
+    const ordered = scope === "current" ? [...methods].reverse() : methods;
 
-    let target = null;
-    let result = null;
-    if (kind === "element") {
-      const evalType = ELEM_EVAL_METHODS[evalKey] || "moyStats";
-      target = listMatchesItem(list, ["CodeElem", "AU"], item);
-      result = target && typeof target[evalType] === "function"
-        ? await target[evalType]()
-        : null;
-    } else if (kind === "module") {
-      target = listMatchesItem(list, ["CodeMod", "AU"], item);
-      result = target && typeof target.stats === "function" ? await target.stats() : null;
-    } else if (kind === "semester") {
-      target = listMatchesItem(list, ["Semestre", "Niveau", "Filiere", "AU"], item);
-      result = target && typeof target.stats === "function" ? await target.stats() : null;
-    } else if (kind === "year") {
-      target = listMatchesItem(list, ["Niveau", "Filiere", "AU"], item);
-      result = target && typeof target.stats === "function" ? await target.stats() : null;
+    for (const methodName of ordered) {
+      const list = await client[methodName]();
+      if (!Array.isArray(list)) continue;
+
+      let target = null;
+      let result = null;
+      if (kind === "element") {
+        const evalType = ELEM_EVAL_METHODS[evalKey] || "moyStats";
+        target = listMatchesItem(list, ["CodeElem", "AU"], item);
+        if (evalNoteFor(evalKey, target) === null) continue;
+        result = target && typeof target[evalType] === "function"
+          ? await target[evalType]()
+          : null;
+      } else if (kind === "module") {
+        target = listMatchesItem(list, ["CodeMod", "AU"], item);
+        if (evalNoteFor("MOYMOD", target) === null) continue;
+        result = target && typeof target.stats === "function" ? await target.stats() : null;
+      } else if (kind === "semester") {
+        target = listMatchesItem(list, ["Semestre", "Niveau", "Filiere", "AU"], item);
+        result = target && typeof target.stats === "function" ? await target.stats() : null;
+      } else if (kind === "year") {
+        target = listMatchesItem(list, ["Niveau", "Filiere", "AU"], item);
+        result = target && typeof target.stats === "function" ? await target.stats() : null;
+      }
+      if (result && Object.keys(result).length > 0) return sanitize(result);
     }
-    return result ? sanitize(result) : null;
+    return null;
   });
 
   return jsonResponse(request, env, { stats: stats || null }, 200);

@@ -210,7 +210,10 @@ async function fetchData<T = unknown>(name: string): Promise<T | null> {
   }
 }
 
-function attachElementStats(item: Record<string, unknown>): Record<string, unknown> {
+function attachElementStats(
+  item: Record<string, unknown>,
+  scope?: "current" | "historical"
+): Record<string, unknown> {
   const withStats = item as Record<string, unknown> & {
     ccStats?: () => Promise<Record<string, unknown> | null>;
     exStats?: () => Promise<Record<string, unknown> | null>;
@@ -227,6 +230,7 @@ function attachElementStats(item: Record<string, unknown>): Record<string, unkno
       codeelem: String(item.CodeElem ?? ""),
       au: String(item.AU ?? ""),
     });
+    if (scope) params.set("scope", scope);
     const response = await workerRequest(`/stats?${params.toString()}`);
     if (response.status === 401) throw new WebUnauthorizedError();
     if (!response.ok) return null;
@@ -243,7 +247,10 @@ function attachElementStats(item: Record<string, unknown>): Record<string, unkno
   return item;
 }
 
-function attachModuleStats(item: Record<string, unknown>): Record<string, unknown> {
+function attachModuleStats(
+  item: Record<string, unknown>,
+  scope?: "current" | "historical"
+): Record<string, unknown> {
   const withStats = item as Record<string, unknown> & {
     stats?: () => Promise<Record<string, unknown> | null>;
   };
@@ -253,6 +260,7 @@ function attachModuleStats(item: Record<string, unknown>): Record<string, unknow
       codemod: String(item.CodeMod ?? ""),
       au: String(item.AU ?? ""),
     });
+    if (scope) params.set("scope", scope);
     const response = await workerRequest(`/stats?${params.toString()}`);
     if (response.status === 401) throw new WebUnauthorizedError();
     if (!response.ok) return null;
@@ -309,17 +317,23 @@ function attachYearStats(item: Record<string, unknown>): Record<string, unknown>
   return item;
 }
 
-function asElements(data: unknown): Element[] {
+function asElements(
+  data: unknown,
+  scope?: "current" | "historical"
+): Element[] {
   if (!Array.isArray(data)) return [];
   return (data as Record<string, unknown>[]).map(
-    (item) => attachElementStats(item) as unknown as Element
+    (item) => attachElementStats(item, scope) as unknown as Element
   );
 }
 
-function asModules(data: unknown): Module[] {
+function asModules(
+  data: unknown,
+  scope?: "current" | "historical"
+): Module[] {
   if (!Array.isArray(data)) return [];
   return (data as Record<string, unknown>[]).map(
-    (item) => attachModuleStats(item) as unknown as Module
+    (item) => attachModuleStats(item, scope) as unknown as Module
   );
 }
 
@@ -485,10 +499,10 @@ export function createWebSchoolAppClient(): SchoolAppClient {
     getFilieres: async () => (await fetchData("filieres")) as never,
     getAbsences: async () => (await fetchData("absences")) as never,
     getSanctions: async () => (await fetchData("sanctions")) as never,
-    getElemNote: async () => asElements(await fetchData("elements")),
-    getCurrentElemNote: async () => asElements(await fetchData("current-elements")),
-    getModNote: async () => asModules(await fetchData("modules")),
-    getCurrentModNote: async () => asModules(await fetchData("current-modules")),
+    getElemNote: async () => asElements(await fetchData("elements"), "historical"),
+    getCurrentElemNote: async () => asElements(await fetchData("current-elements"), "current"),
+    getModNote: async () => asModules(await fetchData("modules"), "historical"),
+    getCurrentModNote: async () => asModules(await fetchData("current-modules"), "current"),
     getAnnee: async () => asAnnees(await fetchData("annees")),
     getSemestre: async () => asSemestres(await fetchData("semestres")),
 
